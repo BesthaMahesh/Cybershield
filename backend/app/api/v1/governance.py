@@ -1,0 +1,73 @@
+from typing import List, Dict, Any, Optional
+from fastapi import APIRouter, Depends
+from sqlalchemy.future import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.app.core.database import get_db
+from backend.app.core.security import get_current_user
+from backend.app.models.user import User
+from backend.app.models.audit import AuditLog
+
+router = APIRouter(prefix="/governance", tags=["Governance & Audit"])
+
+@router.get("/audit-events")
+async def list_audit_events(
+    limit: int = 50,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+) -> List[Dict[str, Any]]:
+    result = await db.execute(select(AuditLog).order_by(AuditLog.timestamp.desc()).limit(limit))
+    records = result.scalars().all()
+    return [
+        {
+            "id": r.id,
+            "event_type": r.event_type,
+            "actor": r.actor,
+            "role": r.role,
+            "action": r.action,
+            "resource": r.resource,
+            "status": r.status,
+            "details": r.details,
+            "ip_address": r.ip_address,
+            "timestamp": r.timestamp.isoformat(),
+        }
+        for r in records
+    ]
+
+@router.get("/policies")
+async def list_governance_policies(current_user: User = Depends(get_current_user)):
+    return [
+        {
+            "policy_id": "POL-SEC-01",
+            "name": "Mandatory Human Approval for High-Impact Containment",
+            "scope": "All autonomous agent containment actions impacting >0 production endpoints",
+            "enforcement": "Strict Guardrail (Orchestrator Gate)",
+            "status": "Active",
+            "compliance_frameworks": ["NIST CSF RS.MI-01", "ISO 27001 A.5.26"],
+        },
+        {
+            "policy_id": "POL-SEC-02",
+            "name": "Untrusted Context Sanitization & Prompt Injection Shield",
+            "scope": "Ingested SIEM logs, raw strings, and RAG external chunks",
+            "enforcement": "Input Guardrail Filter",
+            "status": "Active",
+            "compliance_frameworks": ["OWASP Top 10 for LLM Applications LLM01"],
+        },
+        {
+            "policy_id": "POL-SEC-03",
+            "name": "Context Freshness & Stale Document Filter",
+            "scope": "RAG Knowledge Base & Playbook Retrieval",
+            "enforcement": "Pre-ranking metadata cutoff filter",
+            "status": "Active",
+            "compliance_frameworks": ["NIST CSF PR.IP-01"],
+        },
+        {
+            "policy_id": "POL-SEC-04",
+            "name": "Dry-Run Simulation Requirement Before Active Firewall Injections",
+            "scope": "Edge router ACLs and perimeter security rules",
+            "enforcement": "Pre-execution simulation validation",
+            "status": "Active",
+            "compliance_frameworks": ["ISO 27001 A.8.19"],
+        },
+    ]
+

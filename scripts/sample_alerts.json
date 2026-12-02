@@ -1,0 +1,78 @@
+[
+  {
+    "event_id": "EVT-2026-OKTA-881",
+    "source": "Okta",
+    "event_type": "user_anomaly",
+    "severity": "High",
+    "indicator": "admin.ravi",
+    "indicator_type": "user",
+    "description": "Impossible travel: Simultaneous logins from San Francisco, USA and Moscow, Russia within 12 minutes",
+    "timestamp": "2026-11-29T10:15:30Z",
+    "raw_payload": {
+      "user": "admin.ravi",
+      "src_ip_1": "198.51.100.12",
+      "src_ip_2": "185.220.101.5",
+      "geo_loc_1": "San Francisco, CA, US",
+      "geo_loc_2": "Moscow, RU",
+      "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+      "client_version": "Okta Verify 4.8"
+    }
+  },
+  {
+    "event_id": "EVT-2026-PROOF-902",
+    "source": "Proofpoint",
+    "event_type": "phishing_campaign",
+    "severity": "Medium",
+    "indicator": "it-support@micr0soft-security.com",
+    "indicator_type": "email",
+    "description": "Inbound credential harvesting campaign targeting 14 finance department recipients",
+    "timestamp": "2026-11-29T10:22:15Z",
+    "raw_payload": {
+      "sender": "it-support@micr0soft-security.com",
+      "subject": "Urgent: Mandatory Microsoft Security Certificate Renewal",
+      "embedded_urls": ["https://micr0soft-login-auth.com/portal/update"],
+      "spf_result": "fail",
+      "dmarc_result": "fail",
+      "recipient_count": 14
+    }
+  },
+  {
+    "event_id": "EVT-2026-FW-741",
+    "source": "Firewall",
+    "event_type": "c2_beaconing",
+    "severity": "High",
+    "indicator": "203.0.113.45",
+    "indicator_type": "ip",
+    "affected_host": "FIN-SRV-07",
+    "description": "Repetitive outbound TLS beaconing to known Cobalt Strike Command & Control listener on port 443",
+    "timestamp": "2026-11-29T10:30:00Z",
+    "raw_payload": {
+      "source_ip": "10.0.4.15",
+      "source_host": "FIN-SRV-07",
+      "destination_ip": "203.0.113.45",
+      "destination_port": 443,
+      "protocol": "TCP",
+      "bytes_sent": 84210,
+      "beacon_interval_sec": 60,
+      "jitter": "10%"
+    }
+  },
+  {
+    "event_id": "EVT-2026-EDR-554",
+    "source": "EDR",
+    "event_type": "ransomware_activity",
+    "severity": "Critical",
+    "indicator": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "indicator_type": "hash",
+    "affected_host": "PAYROLL-DB-01",
+    "description": "Rapid encrypted file creation detected with vssadmin shadowcopy delete commands",
+    "timestamp": "2026-11-29T10:35:45Z",
+    "raw_payload": {
+      "process_name": "svchost_updater.exe",
+      "file_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "command_line": "vssadmin.exe delete shadows /all /quiet",
+      "host": "PAYROLL-DB-01",
+      "mitre_technique": "T1486"
+    }
+  }
+]
