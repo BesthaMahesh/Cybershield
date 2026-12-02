@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { incidentsApi } from '../../services/api';
+import { incidentsApi, API_ORIGIN } from '../../services/api';
 import { Incident } from '../../types';
 import { SeverityBadge } from '../../components/common/SeverityBadge';
 import { StatusBadge } from '../../components/common/StatusBadge';
@@ -148,7 +148,7 @@ export const IncidentDetailPage: React.FC = () => {
     // Connect SSE stream
     if (id) {
       try {
-        const es = new EventSource(`/api/v1/incidents/${id}/stream`);
+        const es = new EventSource(`${API_ORIGIN}/api/v1/incidents/${id}/stream`);
         streamRef.current = es;
 
         es.onmessage = (event) => {

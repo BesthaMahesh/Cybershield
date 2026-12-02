@@ -1,5 +1,7 @@
+import json
 import os
-from typing import List, Optional
+from typing import Any, List, Optional
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
@@ -19,18 +21,57 @@ class Settings(BaseSettings):
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24  # 24 hours
     
-    # Database
+    # Database (normalizes Render postgres:// / postgresql:// URLs to asyncpg)
     DATABASE_URL: str = os.getenv("DATABASE_URL", "sqlite+aiosqlite:///./cybershield.db")
+
+    @field_validator("DATABASE_URL", mode="before")
+    @classmethod
+    def normalize_database_url(cls, v: Any) -> str:
+        url = str(v or "sqlite+aiosqlite:///./cybershield.db").strip()
+        if url.startswith("postgres://"):
+            url = "postgresql+asyncpg://" + url[len("postgres://"):]
+        elif url.startswith("postgresql://"):
+            url = "postgresql+asyncpg://" + url[len("postgresql://"):]
+        if url.startswith("postgresql+asyncpg://") and "sslmode=" in url:
+            url = url.replace("sslmode=", "ssl=")
+        return url
     
     # Redis
     REDIS_URL: str = os.getenv("REDIS_URL", "redis://localhost:6379/0")
     USE_REDIS_CACHE: bool = os.getenv("USE_REDIS_CACHE", "false").lower() == "true"
     
-    # CORS (Strictly limited to the Vite frontend origin in dev)
+    # CORS (Supports JSON list, comma-separated origins, plus FRONTEND_URL)
+    FRONTEND_URL: Optional[str] = os.getenv("FRONTEND_URL", None)
     CORS_ORIGINS: List[str] = [
         "http://localhost:5173",
         "http://127.0.0.1:5173",
     ]
+
+    @field_validator("CORS_ORIGINS", mode="before")
+    @classmethod
+    def parse_cors_origins(cls, v: Any) -> List[str]:
+        origins: List[str] = []
+        if isinstance(v, str):
+            raw = v.strip()
+            if raw.startswith("["):
+                try:
+                    parsed = json.loads(raw)
+                    if isinstance(parsed, list):
+                        origins = [str(o).strip().rstrip("/") for o in parsed if str(o).strip()]
+                except json.JSONDecodeError:
+                    pass
+            if not origins and raw:
+                origins = [o.strip().rstrip("/") for o in raw.split(",") if o.strip()]
+        elif isinstance(v, list):
+            origins = [str(o).strip().rstrip("/") for o in v if str(o).strip()]
+
+        return origins or ["http://localhost:5173", "http://127.0.0.1:5173"]
+
+    def model_post_init(self, __context: Any) -> None:
+        if self.FRONTEND_URL:
+            cleaned = self.FRONTEND_URL.strip().rstrip("/")
+            if cleaned and cleaned not in self.CORS_ORIGINS:
+                self.CORS_ORIGINS = [*self.CORS_ORIGINS, cleaned]
     
     # Vector DB
     CHROMA_PERSIST_DIRECTORY: str = "./data/chroma_db"
