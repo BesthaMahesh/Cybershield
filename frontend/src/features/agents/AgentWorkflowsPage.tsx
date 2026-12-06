@@ -53,7 +53,7 @@ export const AgentWorkflowsPage: React.FC = () => {
             id: 'cloud_credential_theft',
             name: 'Cloud Credential Theft & S3 Data Exfiltration',
             description: 'Compromised AWS IAM AccessKey invoking sts:AssumeRole and exfiltrating confidential customer buckets.',
-            target_asset: 'arn:aws:iam::123456789012:role/DevSecOpsAdmin',
+            target_asset: 'arn:aws:iam::987654321098:role/DevSecOpsAdmin',
             ip: '203.0.113.88',
             mitre_tactic: 'TA0010 - Exfiltration',
           },

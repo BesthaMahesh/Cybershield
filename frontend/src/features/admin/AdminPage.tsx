@@ -58,8 +58,8 @@ export const AdminPage: React.FC = () => {
   const [auditTypeFilter, setAuditTypeFilter] = useState('ALL');
   const [auditStatusFilter, setAuditStatusFilter] = useState('ALL');
 
-  // Default fallback personas from the user table
-  const defaultPersonas: UserRecord[] = [
+  // Default fallback operators when registry endpoint is unavailable
+  const defaultOperators: UserRecord[] = [
     { username: 'ciso_admin', full_name: 'Alex Vance', email: 'admin@cybershield.io', role: 'CISO / Administrator', is_active: true },
     { username: 'soc_analyst', full_name: 'Sarah Connor', email: 'analyst@cybershield.io', role: 'Lead SOC Analyst', is_active: true },
     { username: 'incident_responder', full_name: 'David Miller', email: 'responder@cybershield.io', role: 'Senior IR Engineer', is_active: true },
@@ -84,7 +84,7 @@ export const AdminPage: React.FC = () => {
             role: typeof u.role === 'object' ? u.role.value || String(u.role) : String(u.role),
             is_active: u.is_active !== false,
           }))
-        : defaultPersonas;
+        : defaultOperators;
 
       // Ensure logged-in user is included in the admin user list (Requirement 25)
       if (loggedInUser && !userList.some((u) => u.username === loggedInUser.username)) {

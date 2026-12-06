@@ -7,7 +7,6 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { UserRole } from '../../types';
 import { incidentsApi } from '../../services/api';
 
 interface NavItem {
@@ -33,7 +32,7 @@ const navItems: NavItem[] = [
 ];
 
 export const Sidebar: React.FC = () => {
-  const { user, logout, quickLogin } = useAuth();
+  const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [pendingApprovalsCount, setPendingApprovalsCount] = useState<number>(0);
@@ -54,13 +53,6 @@ export const Sidebar: React.FC = () => {
     const interval = setInterval(fetchPendingCount, 4000);
     return () => clearInterval(interval);
   }, []);
-
-  const roles: Array<{ role: UserRole; label: string; desc: string }> = [
-    { role: 'incident_responder', label: 'David Miller', desc: 'Senior IR Engineer · RBAC' },
-    { role: 'soc_analyst', label: 'Sarah Connor', desc: 'Lead SOC Analyst · RBAC' },
-    { role: 'security_manager', label: 'Elena Rostova', desc: 'SecOps Manager · RBAC' },
-    { role: 'ciso_admin', label: 'Alex Vance', desc: 'CISO / Admin · Enterprise Authority' },
-  ];
 
   return (
     <aside className="w-56 bg-[#090d16] border-r border-[#141a29] flex flex-col shrink-0 select-none z-30">
@@ -105,7 +97,7 @@ export const Sidebar: React.FC = () => {
         ))}
       </nav>
 
-      {/* Bottom User Card matching exact image: Priya Sharma / Incident Responder · RBAC */}
+      {/* Bottom User Card */}
       <div className="p-3 border-t border-[#141a29] relative">
         <div
           onClick={() => setUserMenuOpen(!userMenuOpen)}
@@ -114,25 +106,9 @@ export const Sidebar: React.FC = () => {
           <div>
             <div
               className="text-xs font-semibold text-white truncate max-w-[140px]"
-              title={
-                user?.full_name ||
-                (user?.role === 'ciso_admin'
-                  ? 'Alex Vance'
-                  : user?.role === 'soc_analyst'
-                  ? 'Sarah Connor'
-                  : user?.role === 'security_manager'
-                  ? 'Elena Rostova'
-                  : 'David Miller')
-              }
+              title={user?.full_name || user?.username || 'SOC Operator'}
             >
-              {user?.full_name ||
-                (user?.role === 'ciso_admin'
-                  ? 'Alex Vance'
-                  : user?.role === 'soc_analyst'
-                  ? 'Sarah Connor'
-                  : user?.role === 'security_manager'
-                  ? 'Elena Rostova'
-                  : 'David Miller')}
+              {user?.full_name || user?.username || 'SOC Operator'}
             </div>
             <div className="text-[10px] text-slate-300 font-sans mt-0.5 truncate max-w-[140px]">
               {user?.role === 'ciso_admin' || (user?.role as string) === 'admin'
@@ -147,41 +123,27 @@ export const Sidebar: React.FC = () => {
           <ChevronUp className={`w-3.5 h-3.5 text-slate-500 transition-transform ${userMenuOpen ? 'rotate-180' : ''}`} />
         </div>
 
-        {/* User Role Switcher & Logout Popover */}
+        {/* User Session & Logout Popover */}
         {userMenuOpen && (
           <div className="absolute bottom-16 left-3 right-3 bg-[#0f172a] border border-[#1e293b] rounded-xl shadow-2xl p-2 z-50 space-y-1 text-xs animate-in fade-in zoom-in-95 duration-100">
-            <div className="px-2 py-1 text-[10px] font-bold uppercase text-slate-500 tracking-wider">
-              Switch Persona
+            <div className="px-2.5 py-1.5 border-b border-[#1e293b]">
+              <div className="text-[11px] font-semibold text-white truncate">
+                {user?.full_name || user?.username || 'SOC Operator'}
+              </div>
+              <div className="text-[10px] text-slate-400 font-mono truncate">
+                {user?.username || ''}
+              </div>
             </div>
-            {roles.map((r) => (
-              <button
-                key={r.role}
-                onClick={() => {
-                  quickLogin(r.role);
-                  setUserMenuOpen(false);
-                }}
-                className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs transition-colors flex flex-col ${
-                  user?.role === r.role
-                    ? 'bg-[#2563eb] text-white font-medium'
-                    : 'text-slate-300 hover:bg-[#1e293b]'
-                }`}
-              >
-                <span>{r.label}</span>
-                <span className="text-[10px] opacity-75">{r.desc}</span>
-              </button>
-            ))}
-            <div className="pt-1 border-t border-[#1e293b] mt-1">
-              <button
-                onClick={() => {
-                  logout();
-                  navigate('/login');
-                }}
-                className="w-full text-left px-2.5 py-1.5 rounded-lg text-rose-400 hover:bg-rose-950/40 text-xs flex items-center gap-2"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>Sign Out</span>
-              </button>
-            </div>
+            <button
+              onClick={() => {
+                logout();
+                navigate('/login');
+              }}
+              className="w-full text-left px-2.5 py-1.5 rounded-lg text-rose-400 hover:bg-rose-950/40 text-xs flex items-center gap-2 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sign Out</span>
+            </button>
           </div>
         )}
       </div>

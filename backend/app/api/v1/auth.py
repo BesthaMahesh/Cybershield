@@ -5,7 +5,7 @@ from sqlalchemy.future import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.database import get_db
-from backend.app.core.rate_limit import login_rate_limiter
+from backend.app.core.rate_limit import login_rate_limiter, account_lockout
 from backend.app.core.security import (
     verify_password,
     get_password_hash,
@@ -43,32 +43,66 @@ async def register(user_in: UserCreate, db: AsyncSession = Depends(get_db)):
 
 @router.post("/login", response_model=Token, dependencies=[Depends(login_rate_limiter)])
 async def login(credentials: UserLogin, db: AsyncSession = Depends(get_db)):
+    if account_lockout.is_locked(credentials.username):
+        audit = AuditLog(
+            event_type="AUTH_FAILED",
+            actor=credentials.username,
+            action="Login blocked due to account lockout",
+            status="DENIED",
+            details={"reason": "Account locked after 5 failed attempts"}
+        )
+        db.add(audit)
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_423_LOCKED,
+            detail="Account locked: 5 failed attempts. Contact security admin or wait 15 minutes.",
+        )
+
     result = await db.execute(select(User).filter(User.username == credentials.username))
     user = result.scalars().first()
-    
+
     if not user or not verify_password(credentials.password, user.hashed_password):
-        # Audit failed login attempt
+        attempts = account_lockout.record_failure(credentials.username)
         audit = AuditLog(
             event_type="AUTH_FAILED",
             actor=credentials.username,
             action="Failed login attempt",
             status="DENIED",
-            details={"reason": "Invalid credentials"}
+            details={"reason": "Invalid credentials", "failed_attempts": attempts}
+        )
+        db.add(audit)
+        await db.commit()
+        if attempts >= account_lockout.max_attempts:
+            raise HTTPException(
+                status_code=status.HTTP_423_LOCKED,
+                detail="Account locked: 5 failed attempts. Contact security admin or wait 15 minutes.",
+            )
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid username or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    if not user.is_active:
+        audit = AuditLog(
+            event_type="AUTH_FAILED",
+            actor=user.username,
+            role=user.role.value if hasattr(user.role, 'value') else str(user.role),
+            action="Login rejected for deactivated account",
+            status="DENIED",
+            details={"reason": "Account deactivated"}
         )
         db.add(audit)
         await db.commit()
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect username or password",
-            headers={"WWW-Authenticate": "Bearer"},
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account is deactivated. Contact your security administrator."
         )
-    
-    if not user.is_active:
-        raise HTTPException(status_code=400, detail="Account is disabled")
 
-    # Update last login
+    # Clear failure counter and update last login
+    account_lockout.reset(user.username)
     user.last_login = datetime.utcnow()
-    
+
     # Audit successful login
     audit = AuditLog(
         event_type="AUTH_SUCCESS",
@@ -79,13 +113,13 @@ async def login(credentials: UserLogin, db: AsyncSession = Depends(get_db)):
     )
     db.add(audit)
     await db.commit()
-    
+
     access_token = create_access_token(
         subject=user.username,
         role=user.role.value if hasattr(user.role, 'value') else str(user.role),
         expires_delta=timedelta(hours=24)
     )
-    
+
     return Token(
         access_token=access_token,
         token_type="bearer",

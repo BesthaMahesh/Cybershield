@@ -15,10 +15,9 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { UserRole } from '../../types';
 
 export const Header: React.FC = () => {
-  const { user, logout, quickLogin } = useAuth();
+  const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -41,13 +40,6 @@ export const Header: React.FC = () => {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
-
-  const roles: Array<{ role: UserRole; label: string; desc: string }> = [
-    { role: 'soc_analyst', label: 'SOC Analyst', desc: 'Alert triage & initial detection' },
-    { role: 'incident_responder', label: 'Incident Responder', desc: 'Containment approval & response' },
-    { role: 'security_manager', label: 'Security Manager', desc: 'Compliance & SLA oversight' },
-    { role: 'ciso_admin', label: 'CISO / Admin', desc: 'Full enterprise authority & policy' },
-  ];
 
   const notifications = [
     { id: 1, title: 'Suspicious outbound data transfer', asset: '10.21.4.8 -> External', time: '2m ago', severity: 'Critical' },
@@ -173,7 +165,7 @@ export const Header: React.FC = () => {
             <BookOpen className="w-4 h-4" />
           </button>
 
-          {/* User Profile Pill matching image: MM Avatar, Mahesh B., SOC Analyst */}
+          {/* User Profile Pill */}
           <div className="relative">
             <button
               onClick={() => {
@@ -183,55 +175,39 @@ export const Header: React.FC = () => {
               className="flex items-center gap-3 px-3 py-1.5 rounded-xl bg-[#111726] border border-[#1a233a] hover:border-slate-700 transition-all cursor-pointer"
             >
               <div className="w-8 h-8 rounded-full bg-[#7c3aed] flex items-center justify-center text-white font-bold text-xs shadow-md shadow-purple-950">
-                MM
+                {(user?.full_name || user?.username || 'OP')
+                  .split(' ')
+                  .slice(0, 2)
+                  .map((p) => p[0])
+                  .join('')
+                  .toUpperCase()}
               </div>
               <div className="text-left hidden sm:block">
-                <p className="text-xs font-bold text-white leading-tight">Mahesh B.</p>
+                <p className="text-xs font-bold text-white leading-tight">
+                  {user?.full_name || user?.username || 'SOC Operator'}
+                </p>
                 <p className="text-[10px] text-slate-400 font-sans leading-tight">
-                  {user?.role ? user.role.replace('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'SOC Analyst'}
+                  {user?.role ? user.role.replace('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'Operator'}
                 </p>
               </div>
               <ChevronDown className="w-3.5 h-3.5 text-slate-400 ml-1" />
             </button>
 
-            {/* RBAC Role Switcher Dropdown */}
+            {/* User Session Dropdown */}
             {dropdownOpen && (
               <div className="absolute right-0 mt-2 w-64 bg-[#111726] border border-[#1a233a] rounded-2xl shadow-2xl py-2 z-50">
                 <div className="px-4 py-3 border-b border-[#1a233a]">
-                  <p className="text-xs font-bold text-white">Mahesh B.</p>
-                  <p className="text-[11px] text-slate-400 font-mono">mahesh@cybershield.corp</p>
+                  <p className="text-xs font-bold text-white">{user?.full_name || user?.username || 'SOC Operator'}</p>
+                  <p className="text-[11px] text-slate-400 font-mono">{user?.email || user?.username || ''}</p>
                 </div>
 
-                <div className="px-3 py-2">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">
-                    Switch Active RBAC Role
-                  </p>
-                  {roles.map((r) => (
-                    <button
-                      key={r.role}
-                      onClick={() => {
-                        quickLogin(r.role);
-                        setDropdownOpen(false);
-                      }}
-                      className={`w-full text-left px-3 py-2 rounded-xl text-xs transition-all mb-1 flex flex-col ${
-                        user?.role === r.role
-                          ? 'bg-[#5542f6] text-white font-bold shadow-md shadow-[#5542f6]/40'
-                          : 'text-slate-300 hover:bg-[#1a233a]'
-                      }`}
-                    >
-                      <span>{r.label}</span>
-                      <span className="text-[10px] opacity-75 font-normal">{r.desc}</span>
-                    </button>
-                  ))}
-                </div>
-
-                <div className="px-3 pt-2 border-t border-[#1a233a]">
+                <div className="px-3 pt-2">
                   <button
                     onClick={() => {
                       logout();
                       navigate('/login');
                     }}
-                    className="w-full text-left px-3 py-2 rounded-xl text-xs text-rose-400 hover:bg-rose-950/40 flex items-center gap-2 transition-colors font-medium"
+                    className="w-full text-left px-3 py-2 rounded-xl text-xs text-rose-400 hover:bg-rose-950/40 flex items-center gap-2 transition-colors font-medium cursor-pointer"
                   >
                     <LogOut className="w-4 h-4" />
                     <span>Sign Out</span>

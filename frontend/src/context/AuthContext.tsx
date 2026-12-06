@@ -7,7 +7,6 @@ interface AuthContextType {
   token: string | null;
   loading: boolean;
   login: (username: string, password: string) => Promise<void>;
-  quickLogin: (role: UserRole) => Promise<void>;
   logout: () => Promise<void>;
   hasRole: (roles: UserRole[]) => boolean;
 }
@@ -61,15 +60,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setLoading(false);
   };
 
-  const quickLogin = async (role: UserRole) => {
-    let username = 'soc_analyst';
-    if (role === 'ciso_admin' || role === 'ciso') username = 'ciso_admin';
-    else if (role === 'incident_responder') username = 'incident_responder';
-    else if (role === 'security_manager') username = 'security_manager';
-
-    await login(username, 'CyberShield2026!');
-  };
-
   const logout = async () => {
     try {
       await authApi.logout();
@@ -89,7 +79,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, quickLogin, logout, hasRole }}>
+    <AuthContext.Provider value={{ user, token, loading, login, logout, hasRole }}>
       {children}
     </AuthContext.Provider>
   );

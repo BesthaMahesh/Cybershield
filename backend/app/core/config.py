@@ -11,9 +11,8 @@ class Settings(BaseSettings):
     VERSION: str = "1.0.0"
     API_V1_STR: str = "/api/v1"
     
-    # Environment & Demo Flag
+    # Environment
     ENVIRONMENT: str = os.getenv("ENVIRONMENT", "development")
-    DEMO_MODE: bool = os.getenv("DEMO_MODE", "true").lower() == "true"
     DEBUG: bool = os.getenv("DEBUG", "false").lower() == "true"
     
     # Security & JWT
