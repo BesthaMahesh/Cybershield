@@ -95,10 +95,11 @@ async def get_current_user_optional(
         return fallback
         
     return User(
-        user_id="usr-ir-01",
+        id=0,
         username="incident_responder",
         full_name="David Miller",
         email="responder@cybershield.io",
+        hashed_password="",
         role=UserRole.INCIDENT_RESPONDER,
         is_active=True
     )
