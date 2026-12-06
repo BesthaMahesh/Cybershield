@@ -1,6 +1,7 @@
 import os
 import sys
 import time
+import secrets
 import subprocess
 import asyncio
 from pathlib import Path
@@ -13,9 +14,10 @@ sys.path.insert(0, str(ROOT_DIR))
 TEST_DB_NAME = "test_e2e_cybershield.db"
 TEST_DB_FILE = ROOT_DIR / TEST_DB_NAME
 
-async def seed_test_database():
+async def seed_test_database(seed_password: str):
     os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{TEST_DB_FILE.as_posix()}"
     os.environ["ENVIRONMENT"] = "testing"
+    os.environ["SEED_USER_PASSWORD"] = seed_password
     from backend.app.data_seed.seed import seed_data
     from backend.app.core.database import engine, Base
 
@@ -56,8 +58,10 @@ def main():
     print("CYBERSHIELD PLAYWRIGHT E2E SUITE - ISOLATED TEST ENVIRONMENT")
     print("=" * 70)
 
-    # 1. Prepare isolated test database
-    asyncio.run(seed_test_database())
+    # 1. Prepare isolated test database with ephemeral/env test credentials
+    e2e_username = os.environ.get("E2E_USERNAME", "incident_responder")
+    e2e_password = os.environ.get("E2E_PASSWORD") or os.environ.get("SEED_USER_PASSWORD") or f"E2eTest-{secrets.token_urlsafe(16)}"
+    asyncio.run(seed_test_database(e2e_password))
 
     backend_proc = None
     frontend_proc = None
@@ -69,7 +73,7 @@ def main():
         backend_env = os.environ.copy()
         backend_env["DATABASE_URL"] = f"sqlite+aiosqlite:///{TEST_DB_FILE.as_posix()}"
         backend_env["ENVIRONMENT"] = "testing"
-        backend_env["DEMO_MODE"] = "true"
+        backend_env["SEED_USER_PASSWORD"] = e2e_password
 
         backend_log = open(ROOT_DIR / "test_e2e_backend.log", "w", encoding="utf-8")
         frontend_log = open(ROOT_DIR / "test_e2e_frontend.log", "w", encoding="utf-8")
@@ -114,6 +118,8 @@ def main():
         # 4. Run Playwright E2E tests against port 5174
         pw_env = os.environ.copy()
         pw_env["PLAYWRIGHT_BASE_URL"] = "http://localhost:5174"
+        pw_env["E2E_USERNAME"] = e2e_username
+        pw_env["E2E_PASSWORD"] = e2e_password
 
         print("\n[E2E Isolation] Executing Playwright test suite...")
         npx_cmd = "npx.cmd" if sys.platform == "win32" else "npx"

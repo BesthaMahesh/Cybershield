@@ -1,3 +1,4 @@
+import os
 import pytest
 from httpx import AsyncClient, ASGITransport
 from backend.app.main import app
@@ -42,7 +43,7 @@ def test_severity_computation():
 async def test_action_generation_and_mitre_mapping():
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         # Auth
-        login_res = await ac.post("/api/v1/auth/login", json={"username": "incident_responder", "password": "CyberShield2026!"})
+        login_res = await ac.post("/api/v1/auth/login", json={"username": "incident_responder", "password": os.environ["SEED_USER_PASSWORD"]})
         assert login_res.status_code == 200
         token = login_res.json()["access_token"]
         headers = {"Authorization": f"Bearer {token}"}
@@ -102,7 +103,7 @@ async def test_action_generation_and_mitre_mapping():
 @pytest.mark.anyio
 async def test_duplicate_detection():
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        login_res = await ac.post("/api/v1/auth/login", json={"username": "incident_responder", "password": "CyberShield2026!"})
+        login_res = await ac.post("/api/v1/auth/login", json={"username": "incident_responder", "password": os.environ["SEED_USER_PASSWORD"]})
         token = login_res.json()["access_token"]
         headers = {"Authorization": f"Bearer {token}"}
 
@@ -123,7 +124,7 @@ async def test_duplicate_detection():
 @pytest.mark.anyio
 async def test_approval_idempotency_and_audit():
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        login_res = await ac.post("/api/v1/auth/login", json={"username": "security_manager", "password": "CyberShield2026!"})
+        login_res = await ac.post("/api/v1/auth/login", json={"username": "security_manager", "password": os.environ["SEED_USER_PASSWORD"]})
         token = login_res.json()["access_token"]
         headers = {"Authorization": f"Bearer {token}"}
 
@@ -181,7 +182,7 @@ async def test_rbac_authorization_rules():
 @pytest.mark.anyio
 async def test_chatbot_soc_assistant():
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        login_res = await ac.post("/api/v1/auth/login", json={"username": "incident_responder", "password": "CyberShield2026!"})
+        login_res = await ac.post("/api/v1/auth/login", json={"username": "incident_responder", "password": os.environ["SEED_USER_PASSWORD"]})
         token = login_res.json()["access_token"]
         headers = {"Authorization": f"Bearer {token}"}
 

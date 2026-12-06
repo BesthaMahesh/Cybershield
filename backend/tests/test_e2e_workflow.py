@@ -1,3 +1,4 @@
+import os
 import pytest
 from httpx import AsyncClient, ASGITransport
 from backend.app.main import app
@@ -27,7 +28,7 @@ async def test_complete_end_to_end_scenario():
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         # Step 0: Authenticate as Lead SOC Analyst
-        login_res = await ac.post("/api/v1/auth/login", json={"username": "soc_analyst", "password": "CyberShield2026!"})
+        login_res = await ac.post("/api/v1/auth/login", json={"username": "soc_analyst", "password": os.environ["SEED_USER_PASSWORD"]})
         assert login_res.status_code == 200
         token = login_res.json()["access_token"]
         headers = {"Authorization": f"Bearer {token}"}

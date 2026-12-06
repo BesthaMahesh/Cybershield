@@ -7,14 +7,23 @@ const __dirname = path.dirname(__filename);
 
 // Save all screenshots to /tests/screenshots at project root
 const SCREENSHOT_DIR = path.resolve(__dirname, '../../tests/screenshots');
+const E2E_USERNAME = process.env.E2E_USERNAME || 'incident_responder';
+const E2E_PASSWORD = process.env.E2E_PASSWORD || '';
 
-async function loginUser(page: any) {
+function requireTestPassword(): string {
+  if (!E2E_PASSWORD) {
+    throw new Error('E2E_PASSWORD environment variable must be set (run via scripts/run_e2e_isolated.py).');
+  }
+  return E2E_PASSWORD;
+}
+
+async function loginUser(page: any, username = E2E_USERNAME) {
   page.on('console', (msg: any) => console.log('[BROWSER CONSOLE]', msg.text()));
   page.on('pageerror', (err: any) => console.log('[BROWSER ERROR]', err.message));
   await page.goto('/login');
   await page.waitForLoadState('domcontentloaded');
-  await page.fill('input[placeholder*="incident_responder"]', 'incident_responder');
-  await page.fill('input[placeholder*="••••••••••••"]', 'CyberShield2026!');
+  await page.fill('input[name="username"]', username);
+  await page.fill('input[name="password"]', requireTestPassword());
   await page.click('button[type="submit"]');
   await expect(page.locator('h1:has-text("Incident Command Center")')).toBeVisible({ timeout: 15000 });
 }
@@ -22,52 +31,58 @@ async function loginUser(page: any) {
 test.describe.serial('CyberShield Enterprise SOC E2E Verification', () => {
   let createdIncidentIds: string[] = [];
 
-  test('01. Authentication & Step-Up MFA Verification', async ({ page }) => {
+  test('01. Authentication Verification (Username & Password Only)', async ({ page }) => {
+    const pwd = requireTestPassword();
     await page.goto('/login');
     await page.waitForLoadState('domcontentloaded');
 
-    // 1a. Login with wrong password
-    const usernameInput = page.locator('input[placeholder*="incident_responder"]');
-    const passwordInput = page.locator('input[placeholder*="••••••••••••"]');
+    const usernameInput = page.locator('input[name="username"]');
+    const passwordInput = page.locator('input[name="password"]');
     const submitBtn = page.locator('button[type="submit"]');
 
-    await usernameInput.fill('incident_responder');
+    // Assert fields are empty on initial load and have proper autocomplete attributes
+    await expect(usernameInput).toHaveValue('');
+    await expect(passwordInput).toHaveValue('');
+    await expect(usernameInput).toHaveAttribute('autocomplete', 'username');
+    await expect(passwordInput).toHaveAttribute('autocomplete', 'current-password');
+
+    // Assert NO Demo Mode, Authorized Personas, Step-Up MFA, or 123456 exists on login page
+    const bodyText = await page.locator('body').innerText();
+    expect(bodyText.toUpperCase()).not.toContain('DEMO');
+    expect(bodyText).not.toContain('Authorized Personas');
+    expect(bodyText).not.toContain('Step-Up MFA');
+    expect(bodyText).not.toContain('123456');
+
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '00_login_clean.png'), fullPage: true });
+
+    // 1a. Login with wrong password
+    await usernameInput.fill(E2E_USERNAME);
     await passwordInput.fill('WrongPassword123!');
     await submitBtn.click();
 
-    // Assert error message shown
-    const errorBanner = page.locator('text=/Incorrect username or password/i');
+    // Assert inline error message shown
+    const errorBanner = page.locator('text=/Invalid username or password/i');
     await expect(errorBanner).toBeVisible({ timeout: 5000 });
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '01_login_failed.png'), fullPage: true });
 
-    // 1b. Enable Step-up MFA checkbox
-    const mfaCheckbox = page.locator('input[type="checkbox"]').first();
-    await mfaCheckbox.check();
+    // 1b. Submit correct credentials with Enter key
+    await passwordInput.fill(pwd);
+    await passwordInput.press('Enter');
 
-    // 1c. Enter correct credentials
-    await passwordInput.fill('CyberShield2026!');
-    await submitBtn.click();
-
-    // Assert MFA screen appears
-    const mfaCodeInput = page.locator('input[placeholder="123456"]');
-    await expect(mfaCodeInput).toBeVisible({ timeout: 5000 });
-    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '02_mfa_prompt.png'), fullPage: true });
-
-    // 1d. Submit wrong MFA code
-    await mfaCodeInput.fill('000000');
-    await page.locator('button:has-text("Verify & Enter")').click();
-    const mfaErrorBanner = page.locator('text=/Invalid MFA code/i');
-    await expect(mfaErrorBanner).toBeVisible({ timeout: 5000 });
-    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '03_mfa_failed.png'), fullPage: true });
-
-    // 1e. Submit correct MFA code 123456
-    await mfaCodeInput.fill('123456');
-    await page.locator('button:has-text("Verify & Enter")').click();
-
-    // Assert redirect to Dashboard
+    // Assert redirect directly to Dashboard (no MFA prompt)
     await page.waitForURL('**/', { timeout: 10000 });
     await expect(page.locator('h1:has-text("Incident Command Center")')).toBeVisible({ timeout: 10000 });
-    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '04_dashboard_logged_in.png'), fullPage: true });
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '02_login_success.png'), fullPage: true });
+
+    // 1c. Verify login works for all 4 roles cleanly
+    for (const roleUser of ['ciso_admin', 'soc_analyst', 'security_manager']) {
+      const res = await page.request.post('/api/v1/auth/login', {
+        data: { username: roleUser, password: pwd },
+      });
+      expect(res.status()).toBe(200);
+      const json = await res.json();
+      expect(json.access_token).toBeTruthy();
+    }
   });
 
   test('02. Create 3 Incidents & Multi-Agent Progression', async ({ page }) => {
@@ -75,8 +90,8 @@ test.describe.serial('CyberShield Enterprise SOC E2E Verification', () => {
     page.on('pageerror', (err: any) => console.log('[BROWSER ERROR]', err.message));
     // Authenticate first
     await page.goto('/login');
-    await page.fill('input[placeholder*="incident_responder"]', 'incident_responder');
-    await page.fill('input[placeholder*="••••••••••••"]', 'CyberShield2026!');
+    await page.fill('input[name="username"]', E2E_USERNAME);
+    await page.fill('input[name="password"]', requireTestPassword());
     await page.click('button[type="submit"]');
     await expect(page.locator('h1:has-text("Incident Command Center")')).toBeVisible({ timeout: 15000 });
 
