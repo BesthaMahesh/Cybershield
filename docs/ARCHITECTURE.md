@@ -115,12 +115,14 @@ flowchart TD
 
 ### Layer 5: Decision & Governance Layer (Human-in-the-Loop)
 - **Approval Gate**: Autonomous agents CANNOT make state-changing network or identity changes directly. High-impact actions are staged as `Pending` proposed actions (`ACT-<incident>-<n>`).
-- **RBAC Enforcement**:
+- **Username + Password Authentication & RBAC Enforcement**:
+  - Operators authenticate with username and password (`POST /api/v1/auth/login`) verified against bcrypt password hashes, protected by rate limiting (15 requests/min) and 5-failure account lockout.
+  - User accounts are provisioned by `scripts/seed_demo.py` and `scripts/reset_demo.py` using passwords configured in `.env`.
   - `SOC Analyst`: Triage, investigation, IOC lookup.
   - `Incident Responder`: Containment approval and mitigation execution.
   - `SecOps Manager`: Recovery sign-off, SLA governance, escalation.
   - `CISO / Administrator`: Policy configuration, user management, full enterprise control.
-- **Step-Up MFA**: Critical operations require one-time password step-up verification.
+- **Future Work (Auth)**: Enterprise SSO (SAML 2.0 / OIDC) and hardware-backed MFA/FIDO2 are planned enhancements.
 
 ---
 

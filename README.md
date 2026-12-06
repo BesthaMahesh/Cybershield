@@ -63,13 +63,13 @@ Detailed architectural specifications are documented in [docs/ARCHITECTURE.md](d
 
 ### Option A: Docker Compose (All-in-One)
 ```bash
-# 1. Clone & copy environment configuration
+# 1. Clone, copy environment configuration, and set SEED_USER_PASSWORD in .env
 cp .env.example .env
 
 # 2. Build and launch all services (PostgreSQL, Redis, Backend, Frontend)
 docker compose up -d
 
-# 3. Seed demonstration dataset
+# 3. Seed dataset and RBAC user accounts (reads passwords from .env)
 docker compose exec backend python scripts/seed_demo.py
 ```
 Access the SOC Console at **http://localhost:5173** (or standard HTTP at **http://localhost**).
@@ -78,7 +78,8 @@ Access the SOC Console at **http://localhost:5173** (or standard HTTP at **http:
 
 ### Option B: Local Development (FastAPI + React)
 ```bash
-# 1. Setup backend & seed database
+# 1. Configure .env (set SEED_USER_PASSWORD) and seed database
+cp .env.example .env
 pip install -r backend/requirements.txt
 python scripts/seed_demo.py
 
@@ -92,32 +93,30 @@ Open **http://localhost:5173** in your web browser.
 
 ---
 
-## 👥 Demo Personas & Credentials (RBAC)
+## 👥 RBAC User Roles & Authentication
 
-All accounts share the default development password: `CyberShield2026!`.  
-*For one-click testing, click any of the Persona pills directly on the Login screen.*
+CyberShield uses **username + password authentication** backed by bcrypt password hashing, JWT bearer tokens, account lockout after 5 consecutive failed attempts, sliding-window rate limiting (15 requests/minute), and role-based access control (RBAC).
 
-| Full Name | Role | Username | Password | Operational Scope |
-| :--- | :--- | :--- | :--- | :--- |
-| **Sarah Connor** | Lead SOC Analyst | `soc_analyst` | `CyberShield2026!` | Event stream triage, investigation, and IOC lookup |
-| **David Miller** | Incident Responder | `incident_responder` | `CyberShield2026!` | Containment approval, endpoint isolation, firewall injection |
-| **Elena Rostova** | SecOps Manager | `security_manager` | `CyberShield2026!` | SLA monitoring, compliance oversight, incident closure |
-| **Alex Vance** | CISO / Administrator | `ciso_admin` | `CyberShield2026!` | Full enterprise authority, user creation, policy modification |
+User accounts are provisioned by `scripts/seed_demo.py` or `scripts/reset_demo.py` using passwords read strictly from environment variables (`SEED_USER_PASSWORD` or per-role overrides `SEED_ADMIN_PASSWORD`, `SEED_ANALYST_PASSWORD`, `SEED_RESPONDER_PASSWORD`, `SEED_MANAGER_PASSWORD` in `.env`):
 
-*Step-Up MFA code for all demonstration accounts: `123456`.*
+| Full Name | Role | Username | Operational Scope |
+| :--- | :--- | :--- | :--- |
+| **Sarah Connor** | Lead SOC Analyst | `soc_analyst` | Event stream triage, investigation, and IOC lookup |
+| **David Miller** | Incident Responder | `incident_responder` | Containment approval, endpoint isolation, firewall injection |
+| **Elena Rostova** | SecOps Manager | `security_manager` | SLA monitoring, compliance oversight, incident closure |
+| **Alex Vance** | CISO / Administrator | `ciso_admin` | Full enterprise authority, user creation, policy modification |
 
 ---
 
-## ⏱️ 5-Minute Walkthrough Demo Script
+## ⏱️ 5-Minute Walkthrough Guide
 
 Follow this step-by-step walkthrough to experience the end-to-end autonomous multi-agent SOC workflow:
 
-### Step 1: Enterprise Authentication & Step-Up MFA
+### Step 1: Enterprise Operator Authentication
 - Navigate to `http://localhost:5173/login`.
-- Attempt login with an invalid password to verify error handling (`tests/screenshots/01_login_failed.png`).
-- Click the **Sarah Connor (Lead SOC Analyst)** persona chip.
-- When prompted for Step-Up MFA (`tests/screenshots/02_mfa_prompt.png`), enter the 6-digit code `123456`.
-- The SOC Command Center opens with live KPI cards and active queues (`tests/screenshots/04_dashboard_logged_in.png`).
+- Attempt login with an invalid password to verify inline error handling (`tests/screenshots/01_login_failed.png`).
+- Enter a seeded operator username (for example `incident_responder`) and the password configured in `.env`, then click **Sign In to Command Center**.
+- The SOC Command Center opens with live KPI cards and active queues (`tests/screenshots/02_login_success.png`).
 
 ### Step 2: Trigger Multi-Agent Investigations
 Click **+ New Investigation** in the top navigation bar to create test incidents across three distinct attack vectors:
@@ -145,7 +144,7 @@ Click **+ New Investigation** in the top navigation bar to create test incidents
 - The lifecycle stepper progresses through `Awaiting Approval` -> `Contained` -> `Recovering` -> `Resolved` without skipping (`tests/screenshots/08_recovery_checks_resolved.png`).
 - The **Recovery Agent** displays live pass/fail verification checks:
   - *Active Sessions Terminated*: PASSED
-  - *MFA Challenge Enforced*: PASSED
+  - *Strong Re-Authentication Policy Enforced*: PASSED
   - *Zero Suspicious Telemetry in Last 15 Min*: PASSED
   - *Conditional Access Policy Active*: PASSED
 
@@ -238,6 +237,6 @@ CyberShield/
 
 ### Future Roadmap
 1. **Live Production Connectors via MCP**: Expose production SIEM (Splunk HEC, Microsoft Sentinel) and EDR (CrowdStrike Falcon, Microsoft Defender) APIs using standardized Model Context Protocol tools.
-2. **Enterprise SSO & SAML 2.0 / OIDC**: Direct federated authentication support for Okta, Azure AD (Entra ID), and PingFederate with SCIM user provisioning.
+2. **Enterprise SSO, SAML 2.0 / OIDC & MFA**: Direct federated authentication support for Okta, Microsoft Entra ID, and PingFederate with SCIM provisioning and TOTP/FIDO2 MFA enforcement.
 3. **Distributed Vector Database Scaling**: Migrate from ChromaDB local persistence to distributed Qdrant or Milvus clusters with hybrid semantic + BM25 keyword reranking.
-4. **Biometric WebAuthn / FIDO2**: Support physical security keys (YubiKey) for step-up containment authorization.
+4. **Biometric WebAuthn / FIDO2 Hardware Keys**: Support physical security keys (YubiKey) for high-impact containment authorization.

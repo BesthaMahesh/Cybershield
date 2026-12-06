@@ -1,4 +1,4 @@
-# CyberShield 5-Minute SOC Demo Script
+# CyberShield 5-Minute SOC Walkthrough Script
 
 This script is designed for live presentations, executive briefings, and automated evaluation runs. It demonstrates autonomous multi-agent incident response with strict Human-in-the-Loop (HITL) governance.
 
@@ -8,7 +8,7 @@ This script is designed for live presentations, executive briefings, and automat
 
 | Timestamp | Phase | Focus |
 | :--- | :--- | :--- |
-| **00:00 – 00:45** | Step 1: Authentication & RBAC | Sign in as David Miller (`incident_responder`) with Step-Up MFA |
+| **00:00 – 00:45** | Step 1: Authentication & RBAC | Sign in via username + password as `incident_responder` |
 | **00:45 – 01:30** | Step 2: Trigger Investigation | Ingest Okta Impossible Travel alert for `admin.ravi` |
 | **01:30 – 02:30** | Step 3: Multi-Agent Pipeline | Observe Detection $\rightarrow$ Investigation $\rightarrow$ Risk $\rightarrow$ Response |
 | **02:30 – 03:30** | Step 4: Containment Approval | Review indicator-tailored action & watch Recovery Agent checks |
@@ -20,17 +20,14 @@ This script is designed for live presentations, executive briefings, and automat
 
 ## 🎬 Step-by-Step Walkthrough
 
-### Step 1: Authentication & Step-Up MFA (00:00 – 00:45)
-1. **Navigate to**: `http://localhost:5173/login`
-2. **Demo Persona**: Click the **David Miller (Incident Responder)** card.
-   - *Notice:* The Demo Mode banner confirms seeded persona mode. Toggling Demo Mode to OFF hides personas for clean enterprise SSO simulation.
-3. **Step-Up Verification**:
-   - Check the **Require Step-Up MFA** checkbox.
+### Step 1: Enterprise Authentication & RBAC (00:00 – 00:45)
+1. **Prerequisites**: Ensure user accounts were seeded using `python scripts/seed_demo.py` with `SEED_USER_PASSWORD` configured in `.env`.
+2. **Navigate to**: `http://localhost:5173/login`
+3. **Authenticate**:
+   - Enter username (`incident_responder`) and your `.env`-configured password.
    - Click **Sign In to Command Center**.
-   - In the 6-digit challenge prompt, enter: `123456`
-   - Click **Verify & Enter**.
 4. **Key Talking Point**:
-   > *"CyberShield enforces zero-trust role-based access control with step-up MFA for privileged incident response personnel."*
+   > *"CyberShield enforces username + password authentication with bcrypt hashing, account lockout after 5 failed attempts, rate limiting, and role-based access control audited on every sign-in."*
 
 ---
 
@@ -58,7 +55,7 @@ This script is designed for live presentations, executive briefings, and automat
    - **Risk Assessment Agent**: Computes normalized risk score (`92/100`) and assigns severity `Critical`. *(No 'Auto-calculate' label).*
    - **Response Agent**: Halts at `Awaiting Approval`.
 3. Review the **Proposed Containment Action**:
-   - **Title**: `Revoke active sessions, force password reset and require MFA for admin.ravi`
+   - **Title**: `Revoke active sessions, force password reset and require re-authentication for admin.ravi`
    - **Target**: `admin.ravi` (User Account)
    - **Host Actions**: Zero (no host actions because no host was affected).
 4. **Key Talking Point**:
@@ -72,7 +69,7 @@ This script is designed for live presentations, executive briefings, and automat
    - `Awaiting Approval` $\rightarrow$ `Contained` $\rightarrow$ `Recovering` $\rightarrow$ `Resolved`.
 3. Inspect the **Recovery Agent Post-Containment Verification Checks**:
    - ✅ `Active Sessions Terminated`: Verified 0 active OAuth tokens
-   - ✅ `MFA Challenge Enforced`: Step-up challenge active on IdP
+   - ✅ `Strong Authentication Policy Enforced`: Hardware/re-authentication policy active on IdP
    - ✅ `Zero Suspicious Telemetry in Last 15 Min`: Stream analysis clear
    - ✅ `Conditional Access Policy Active`: Geographic blocking rule committed
 4. **Key Talking Point**:

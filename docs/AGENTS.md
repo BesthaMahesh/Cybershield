@@ -75,7 +75,7 @@ flowchart LR
 - **Target Derivation Matrix**:
   | Indicator Type | Example Value | Proposed Action Title | Target Entity | MITRE Technique |
   | :--- | :--- | :--- | :--- | :--- |
-  | **User Account** | `admin.ravi` | Revoke active sessions, force password reset & require MFA | `admin.ravi` (User) | `T1078` |
+  | **User Account** | `admin.ravi` | Revoke active sessions, force password reset & require strong re-authentication | `admin.ravi` (User) | `T1078` |
   | **Email** | `it-support@micr0soft-security.com` | Quarantine inbound messages & block sender domain | `micr0soft-security.com` (Domain) | `T1566` |
   | **IP Address** | `203.0.113.45` | Block malicious outbound IP at edge firewalls | `203.0.113.45` (Firewall Rule) | `T1071` |
   | **Host / SHA256** | `FIN-SRV-07` | Isolate compromised host from corporate LAN | `FIN-SRV-07` (Host EDR) | `T1059` |
@@ -93,7 +93,7 @@ flowchart LR
   - Approved action ID, target entity, incident identifier.
 - **Automated Verification Checks**:
   1. `Active Sessions Terminated`: Verifies Okta/IdP token revocation cache confirms 0 active sessions.
-  2. `MFA Challenge Enforced`: Validates step-up authentication policy is enforced for the principal.
+  2. `Strong Re-Authentication Enforced`: Validates step-up security challenge policy is enforced for the principal.
   3. `Zero Suspicious Telemetry in Last 15 Minutes`: Analyzes stream logs for recurrence.
   4. `Conditional Access Policy Active`: Ensures IP or geo-blocking rule is committed at the gateway.
 - **Outputs**:

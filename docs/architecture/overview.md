@@ -16,11 +16,13 @@
 
 ---
 
-## 2. Default Access Accounts (RBAC Roles)
-| Role | Username | Password | Operational Scope |
-| :--- | :--- | :--- | :--- |
-| **SOC Analyst** | `soc_analyst` | `CyberShield2026!` | Event stream triage, investigation, and IOC lookup |
-| **Incident Responder** | `incident_responder` | `CyberShield2026!` | Containment approval, endpoint isolation, firewall injection |
-| **Security Manager** | `security_manager` | `CyberShield2026!` | SLAs, incident closure, policy compliance |
-| **CISO / Admin** | `ciso_admin` | `CyberShield2026!` | Full administrative access, user creation, policy modification |
+## 2. RBAC Operator Roles
+User accounts are seeded via `scripts/seed_demo.py` using passwords configured in `.env` (`SEED_USER_PASSWORD` or per-role overrides). Authentication uses username + password with bcrypt verification and JWT bearer tokens (MFA/SSO is planned under Future Work).
+
+| Role | Username | Operational Scope |
+| :--- | :--- | :--- |
+| **SOC Analyst** | `soc_analyst` | Event stream triage, investigation, and IOC lookup |
+| **Incident Responder** | `incident_responder` | Containment approval, endpoint isolation, firewall injection |
+| **Security Manager** | `security_manager` | SLAs, incident closure, policy compliance |
+| **CISO / Admin** | `ciso_admin` | Full administrative access, user creation, policy modification |
 
