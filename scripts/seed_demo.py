@@ -10,7 +10,11 @@ from backend.app.data_seed.seed import seed_data
 async def main():
     print("[CyberShield] Starting database seed...")
     await seed_data(force=True)
-    print("[CyberShield] Successfully seeded demo incidents, telemetry events, users, and audit logs.")
+    print("[CyberShield] Successfully seeded incidents, telemetry events, users, and audit logs.")
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except RuntimeError as exc:
+        print(f"[CyberShield] ERROR: {exc}", file=sys.stderr)
+        sys.exit(1)

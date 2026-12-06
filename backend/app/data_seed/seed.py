@@ -1,5 +1,7 @@
 import asyncio
+import os
 from datetime import datetime, timedelta
+from dotenv import load_dotenv
 from sqlalchemy.future import select
 from sqlalchemy import delete
 from backend.app.core.database import AsyncSessionLocal, engine, Base
@@ -19,6 +21,19 @@ from backend.app.models.incident import (
 from backend.app.models.knowledge import KnowledgeDocument
 from backend.app.models.audit import AuditLog
 
+
+def _resolve_seed_password(role_env_var: str) -> str:
+    """Resolve user seed password from environment variables without hardcoded fallbacks."""
+    load_dotenv()
+    password = os.getenv(role_env_var) or os.getenv("SEED_USER_PASSWORD")
+    if not password or not password.strip():
+        raise RuntimeError(
+            f"Missing required seed password: set {role_env_var} or SEED_USER_PASSWORD "
+            "in your environment or .env file (see .env.example)."
+        )
+    return password.strip()
+
+
 async def seed_data(force: bool = False):
     # Ensure tables are created
     async with engine.begin() as conn:
@@ -30,6 +45,11 @@ async def seed_data(force: bool = False):
             result = await session.execute(select(User))
             if result.scalars().first():
                 return
+
+        admin_pwd = _resolve_seed_password("SEED_ADMIN_PASSWORD")
+        analyst_pwd = _resolve_seed_password("SEED_ANALYST_PASSWORD")
+        responder_pwd = _resolve_seed_password("SEED_RESPONDER_PASSWORD")
+        manager_pwd = _resolve_seed_password("SEED_MANAGER_PASSWORD")
 
         print("[CyberShield] Seeding clean, enterprise-grade SOC dataset with 8 realistic incidents...")
 
@@ -43,7 +63,7 @@ async def seed_data(force: bool = False):
                 email="admin@cybershield.io",
                 username="ciso_admin",
                 full_name="Alex Vance (CISO)",
-                hashed_password=get_password_hash("CyberShield2026!"),
+                hashed_password=get_password_hash(admin_pwd),
                 role=UserRole.ADMIN,
                 is_active=True,
             ),
@@ -51,7 +71,7 @@ async def seed_data(force: bool = False):
                 email="analyst@cybershield.io",
                 username="soc_analyst",
                 full_name="Sarah Connor (Lead SOC Analyst)",
-                hashed_password=get_password_hash("CyberShield2026!"),
+                hashed_password=get_password_hash(analyst_pwd),
                 role=UserRole.SOC_ANALYST,
                 is_active=True,
             ),
@@ -59,7 +79,7 @@ async def seed_data(force: bool = False):
                 email="responder@cybershield.io",
                 username="incident_responder",
                 full_name="David Miller (Senior IR Engineer)",
-                hashed_password=get_password_hash("CyberShield2026!"),
+                hashed_password=get_password_hash(responder_pwd),
                 role=UserRole.INCIDENT_RESPONDER,
                 is_active=True,
             ),
@@ -67,7 +87,7 @@ async def seed_data(force: bool = False):
                 email="manager@cybershield.io",
                 username="security_manager",
                 full_name="Elena Rostova (SecOps Manager)",
-                hashed_password=get_password_hash("CyberShield2026!"),
+                hashed_password=get_password_hash(manager_pwd),
                 role=UserRole.SECURITY_MANAGER,
                 is_active=True,
             ),

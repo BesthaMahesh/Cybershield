@@ -8,9 +8,13 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from backend.app.data_seed.seed import seed_data
 
 async def main():
-    print("[CyberShield] Resetting demo database to clean SOC dataset...")
+    print("[CyberShield] Resetting database to clean SOC dataset...")
     await seed_data(force=True)
-    print("[CyberShield] Demo database reset complete: 10 incidents, 4 personas, 3 pending approvals.")
+    print("[CyberShield] Database reset complete: 8 incidents, 4 RBAC users, 3 pending approvals.")
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except RuntimeError as exc:
+        print(f"[CyberShield] ERROR: {exc}", file=sys.stderr)
+        sys.exit(1)

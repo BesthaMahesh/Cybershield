@@ -11,11 +11,14 @@ from backend.app.api.v1 import api_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup: ensure tables exist and seed default demo data
+    # Startup: ensure tables exist and seed initial data if configured
     print("[CyberShield] Starting up CyberShield Enterprise Backend...")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-    await seed_data()
+    try:
+        await seed_data()
+    except RuntimeError as exc:
+        print(f"[CyberShield] WARNING: Initial user seeding skipped ({exc})")
     yield
     print("[CyberShield] Shutting down...")
 
