@@ -59,15 +59,24 @@ export const LoginPage: React.FC = () => {
     } catch (err: any) {
       const status = err.response?.status;
       const detail = err.response?.data?.detail;
-      const attempts = failedAttempts + 1;
-      setFailedAttempts(attempts);
 
-      if (status === 423 || attempts >= 5) {
-        setError('Account locked: 5 failed attempts. Please contact security admin or wait 15 minutes.');
+      if (!err.response) {
+        setError('Cannot reach backend server (network or CORS blocked). Check Render FRONTEND_URL and Vercel VITE_API_URL.');
+      } else if (status === 404 || status === 405) {
+        setError('API endpoint not found on this origin. Set VITE_API_URL in Vercel and redeploy the frontend.');
       } else if (status === 403 || status === 429) {
         setError(detail || 'Authentication rejected.');
+      } else if (status === 423) {
+        setFailedAttempts(5);
+        setError(detail || 'Account locked: 5 failed attempts. Please contact security admin or wait 15 minutes.');
       } else {
-        setError('Invalid username or password');
+        const attempts = failedAttempts + 1;
+        setFailedAttempts(attempts);
+        if (attempts >= 5) {
+          setError('Account locked: 5 failed attempts. Please contact security admin or wait 15 minutes.');
+        } else {
+          setError('Invalid username or password');
+        }
       }
     } finally {
       setLoading(false);
