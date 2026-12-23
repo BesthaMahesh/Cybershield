@@ -98,10 +98,12 @@ def render_typescript(openapi: Dict[str, Any]) -> str:
 def main() -> None:
     schema_path = Path("docs/openapi.schema.json")
     schema = app.openapi()
-    schema_path.write_text(json.dumps(schema, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    with schema_path.open("w", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps(schema, indent=2, sort_keys=True) + "\n")
 
     out_ts = Path("frontend/src/types/openapi.generated.ts")
-    out_ts.write_text(render_typescript(schema), encoding="utf-8")
+    with out_ts.open("w", encoding="utf-8", newline="\n") as f:
+        f.write(render_typescript(schema))
     print(f"Generated {schema_path} ({len(schema.get('paths', {}))} paths) and {out_ts} ({len(schema.get('components', {}).get('schemas', {}))} schemas)")
 
 

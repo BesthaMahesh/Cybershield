@@ -1,8 +1,12 @@
 import os
 import asyncio
-import secrets
+import sys
 from pathlib import Path
 import pytest
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
 
 TEST_DB_PATH = Path("./test_remediation.db").resolve()
 os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{TEST_DB_PATH.as_posix()}"

@@ -55,7 +55,8 @@ class SecurityGuardrail:
         """
         Safety validation: Ensures containment actions cannot target protected core infrastructure.
         """
-        protected_targets = {"127.0.0.1", "localhost", "::1", "0.0.0.0", "gw.core.corp.local"}
+        # SSRF protected-target denylist (not a socket bind)
+        protected_targets = {"127.0.0.1", "localhost", "::1", "0.0.0.0", "gw.core.corp.local"}  # nosec B104
         cleaned = (target or "").strip().lower()
         if cleaned in protected_targets:
             return False, f"Target '{target}' is protected core infrastructure; automated isolation denied."

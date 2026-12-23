@@ -214,7 +214,7 @@ class MCPServer:
                 "details": f"Simulated EDR network containment rule configured for {hostname}.",
             }
         elif tool_name == "block_ip_address":
-            ip = arguments.get("ip_address", "0.0.0.0")
+            ip = arguments.get("ip_address", "")
             result_payload = {
                 "adapter": "Simulated adapter",
                 "action": "block_ip_address",

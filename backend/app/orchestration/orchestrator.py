@@ -1020,7 +1020,7 @@ class IncidentOrchestrator:
                 validated_proposals.append(
                     ResponseActionProposal(
                         action_type="block_ip",
-                        target=ind_val or "0.0.0.0",
+                        target=ind_val or "unknown-ip",
                         title=f"Block perimeter egress to {ind_val}",
                         mitre="T1071 - Application Layer Protocol",
                         justification="Perimeter C2 egress block under allowlist.",

@@ -1,0 +1,3 @@
+docs/openapi.schema.json text eol=lf
+frontend/src/types/openapi.generated.ts text eol=lf
+.github/workflows/*.yml text eol=lf
