@@ -1,0 +1,127 @@
+Run started:2026-12-23 02:35:48.118674+00:00
+
+Test results:
+>> Issue: [B106:hardcoded_password_funcarg] Possible hardcoded password: 'bearer'
+   Severity: Low   Confidence: Medium
+   CWE: CWE-259 (https://cwe.mitre.org/data/definitions/259.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b106_hardcoded_password_funcarg.html
+   Location: backend/app\api\v1\auth.py:125:11
+124	        access_token=access_token,
+125	        token_type="bearer",
+126	        user=UserResponse.model_validate(user)
+127	    )
+128	
+129	@router.get("/me", response_model=UserResponse)
+130	async def get_me(current_user: User = Depends(get_current_user)):
+
+--------------------------------------------------
+>> Issue: [B324:hashlib] Use of weak MD5 hash for security. Consider usedforsecurity=False
+   Severity: High   Confidence: High
+   CWE: CWE-327 (https://cwe.mitre.org/data/definitions/327.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b324_hashlib.html
+   Location: backend/app\api\v1\observability.py:60:12
+59	    for inc in incidents:
+60	        h = hashlib.md5(inc.incident_id.encode()).hexdigest()
+61	        trace_id = f"{h[:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:32]}"
+
+--------------------------------------------------
+>> Issue: [B110:try_except_pass] Try, Except, Pass detected.
+   Severity: Low   Confidence: High
+   CWE: CWE-703 (https://cwe.mitre.org/data/definitions/703.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b110_try_except_pass.html
+   Location: backend/app\core\database.py:25:8
+24	            cursor.execute("PRAGMA busy_timeout=30000")
+25	        except Exception:
+26	            pass
+27	        finally:
+
+--------------------------------------------------
+>> Issue: [B110:try_except_pass] Try, Except, Pass detected.
+   Severity: Low   Confidence: High
+   CWE: CWE-703 (https://cwe.mitre.org/data/definitions/703.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b110_try_except_pass.html
+   Location: backend/app\core\security.py:88:8
+87	            raise
+88	        except Exception:
+89	            pass
+90	            
+
+--------------------------------------------------
+>> Issue: [B106:hardcoded_password_funcarg] Possible hardcoded password: ''
+   Severity: Low   Confidence: Medium
+   CWE: CWE-259 (https://cwe.mitre.org/data/definitions/259.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b106_hardcoded_password_funcarg.html
+   Location: backend/app\core\security.py:102:11
+101	        email="responder@cybershield.io",
+102	        hashed_password="",
+103	        role=UserRole.INCIDENT_RESPONDER,
+104	        is_active=True
+105	    )
+106	
+107	def require_roles(allowed_roles: List[UserRole]):
+108	    def role_checker(current_user: User = Depends(get_current_user)):
+109	        if current_user.role not in allowed_roles and current_user.role != UserRole.ADMIN:
+110	            raise HTTPException(
+111	                status_code=status.HTTP_403_FORBIDDEN,
+
+--------------------------------------------------
+>> Issue: [B104:hardcoded_bind_all_interfaces] Possible binding to all interfaces.
+   Severity: Medium   Confidence: Medium
+   CWE: CWE-605 (https://cwe.mitre.org/data/definitions/605.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b104_hardcoded_bind_all_interfaces.html
+   Location: backend/app\main.py:78:45
+77	    import uvicorn
+78	    uvicorn.run("backend.app.main:app", host="0.0.0.0", port=8000, reload=True)
+79	
+
+--------------------------------------------------
+>> Issue: [B104:hardcoded_bind_all_interfaces] Possible binding to all interfaces.
+   Severity: Medium   Confidence: Medium
+   CWE: CWE-605 (https://cwe.mitre.org/data/definitions/605.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b104_hardcoded_bind_all_interfaces.html
+   Location: backend/app\mcp\server.py:52:45
+51	        elif tool_name == "block_ip_address":
+52	            ip = arguments.get("ip_address", "0.0.0.0")
+53	            result_payload = {
+
+--------------------------------------------------
+>> Issue: [B110:try_except_pass] Try, Except, Pass detected.
+   Severity: Low   Confidence: High
+   CWE: CWE-703 (https://cwe.mitre.org/data/definitions/703.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b110_try_except_pass.html
+   Location: backend/app\orchestration\orchestrator.py:69:12
+68	                await callback(event_type, data)
+69	            except Exception:
+70	                pass
+71	        if incident_id in self._subscribers:
+
+--------------------------------------------------
+>> Issue: [B110:try_except_pass] Try, Except, Pass detected.
+   Severity: Low   Confidence: High
+   CWE: CWE-703 (https://cwe.mitre.org/data/definitions/703.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b110_try_except_pass.html
+   Location: backend/app\orchestration\orchestrator.py:75:16
+74	                    await q.put((event_type, data))
+75	                except Exception:
+76	                    pass
+77	
+
+--------------------------------------------------
+
+Code scanned:
+	Total lines of code: 6262
+	Total lines skipped (#nosec): 0
+	Total potential issues skipped due to specifically being disabled (e.g., #nosec BXXX): 0
+
+Run metrics:
+	Total issues (by severity):
+		Undefined: 0
+		Low: 6
+		Medium: 2
+		High: 1
+	Total issues (by confidence):
+		Undefined: 0
+		Low: 0
+		Medium: 4
+		High: 5
+Files skipped (0):

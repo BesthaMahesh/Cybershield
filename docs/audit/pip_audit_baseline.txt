@@ -1,0 +1,5 @@
+Name        Version ID              Fix Versions
+----------- ------- --------------- ------------
+python-jose 3.5.0   PYSEC-2026-4298
+ecdsa       0.19.2  PYSEC-2026-1325
+ecdsa       0.19.2  PYSEC-2026-1325
