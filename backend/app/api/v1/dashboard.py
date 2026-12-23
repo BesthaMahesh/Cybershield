@@ -59,38 +59,33 @@ async def get_dashboard_summary(
     audit_res = await db.execute(select(func.count(AuditLog.id)).filter(AuditLog.event_type == "ACTION_APPROVED"))
     human_approved_count = audit_res.scalar() or 0
 
-    # Dynamic MTTD / MTTR calculated from incidents
-    mttd = round(max(2.1, 3.8 - (total_incidents * 0.04)), 1)
-    mttr = round(max(7.5, 11.0 - (resolved_incidents * 0.2)), 1)
+    # Computed MTTD / MTTR from actual DB records (null/0 when unavailable)
+    avg_step_ms = (await db.execute(select(func.avg(AgentStep.duration_ms)))).scalar()
+    mttd = round(float(avg_step_ms) / 60000.0, 2) if avg_step_ms else 0.0
+    mttr_vals = [
+        max(0.0, (inc.updated_at - inc.created_at).total_seconds() / 60.0)
+        for inc in all_incidents
+        if inc.status in ["Resolved", "Closed"] and inc.updated_at and inc.created_at
+    ]
+    mttr = round(sum(mttr_vals) / len(mttr_vals), 1) if mttr_vals else 0.0
     auto_resolved_pct = round((resolved_incidents / total_incidents * 100), 1) if total_incidents > 0 else 0.0
 
-    # Active running agents for the "Agents live" widget (Requirement 5)
+    # Active running agents for the "Agents live" widget (only actual Running/Waiting steps)
     active_steps_res = await db.execute(
         select(AgentStep).filter(AgentStep.status.in_(["Running", "Waiting for human"])).order_by(AgentStep.started_at.desc()).limit(5)
     )
     active_steps = active_steps_res.scalars().all()
 
-    agents_live = []
-    for s in active_steps:
-        agents_live.append({
+    agents_live = [
+        {
             "agent_name": s.agent_name,
             "incident_id": s.incident_id,
             "status": s.status,
-            "duration_ms": s.duration_ms,
+            "duration_ms": s.duration_ms or 0,
             "tools_called_count": len(s.tools_called or [])
-        })
-
-    # If no agent steps currently running, display pipeline stages for actively investigating incidents only
-    if not agents_live:
-        for inc in all_incidents[:3]:
-            if inc.status == "Investigating":
-                agents_live.append({
-                    "agent_name": f"{inc.current_stage or 'Investigation'} Agent",
-                    "incident_id": inc.incident_id,
-                    "status": "Running",
-                    "duration_ms": 320,
-                    "tools_called_count": 2
-                })
+        }
+        for s in active_steps
+    ]
 
     # Severity distribution
     severity_dist = {

@@ -95,3 +95,17 @@ class LLMCall(Base):
     prompt_hash = Column(String(64), nullable=False)
     request_id = Column(String(64), nullable=False, index=True)
 
+
+class EvaluationRun(Base):
+    __tablename__ = "evaluation_runs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    run_id = Column(String(64), unique=True, index=True, nullable=False)
+    timestamp = Column(DateTime, default=datetime.utcnow, index=True)
+    git_commit = Column(String(64), nullable=True)
+    config = Column(JSON, default=dict)
+    dataset_hash = Column(String(64), nullable=False)
+    dataset_size = Column(Integer, default=0)
+    results = Column(JSON, default=dict)
+
+

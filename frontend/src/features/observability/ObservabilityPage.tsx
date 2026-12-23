@@ -1,14 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import {
   BarChart3,
-  Activity,
   Cpu,
   Clock,
-  Layers,
-  Coins,
   Server,
-  CheckCircle2,
-  AlertTriangle,
   RefreshCw,
   GitBranch,
   ShieldCheck,
@@ -25,13 +20,21 @@ export const ObservabilityPage: React.FC = () => {
   const [metrics, setMetrics] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [selectedIncidentFilter, setSelectedIncidentFilter] = useState<string>('ALL');
+  const [agentFilter, setAgentFilter] = useState<string>('');
+  const [statusFilter, setStatusFilter] = useState<string>('');
 
   const fetchObservability = async (isManual = false) => {
     try {
       setLoading(true);
       const [h, t, m] = await Promise.all([
         observabilityApi.getHealth().catch(() => null),
-        observabilityApi.getTraces().catch(() => []),
+        observabilityApi
+          .getTraces({
+            incident_id: selectedIncidentFilter !== 'ALL' ? selectedIncidentFilter : undefined,
+            agent: agentFilter || undefined,
+            status: statusFilter || undefined,
+          })
+          .catch(() => []),
         observabilityApi.getMetrics().catch(() => null),
       ]);
       setHealth(h);
@@ -50,25 +53,21 @@ export const ObservabilityPage: React.FC = () => {
 
   useEffect(() => {
     fetchObservability();
-  }, []);
+  }, [selectedIncidentFilter]);
 
   const uniqueIncidentIds = Array.from(
     new Set(traces.map((t) => t.incident_id).filter(Boolean))
   );
 
-  const filteredTraces =
-    selectedIncidentFilter === 'ALL'
-      ? traces
-      : traces.filter((t) => t.incident_id === selectedIncidentFilter);
+  const isEmptyMetrics = metrics?.empty_state === true;
 
   return (
     <div className="space-y-6">
-      {/* Unified Page Header */}
       <PageHeader
         icon={BarChart3}
         title="Centralized Observability & OpenTelemetry Tracing"
-        subtitle="Real-time multi-agent execution spans, LLM token expenditure, and infrastructure telemetry."
-        badge={health?.model_name ? `Active LLM: ${health.model_name}` : 'LLM: qwen/qwen3.8-27b'}
+        subtitle="Measured multi-agent execution spans, real LLM token usage, cost, and host telemetry."
+        badge={health?.model_name ? `Model: ${health.model_name}` : 'Loading telemetry...'}
         actions={
           <button
             onClick={() => fetchObservability(true)}
@@ -83,60 +82,55 @@ export const ObservabilityPage: React.FC = () => {
 
       {/* Top Telemetry KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* System Status */}
         <div className="bg-slate-900/80 border border-slate-800/80 rounded-xl p-4 shadow-lg space-y-1">
           <div className="flex items-center justify-between text-xs text-slate-400">
             <span className="font-semibold uppercase tracking-wider">System Status</span>
             <Server className="w-4 h-4 text-emerald-400" />
           </div>
-          <div className="text-xl font-bold text-emerald-400">{health?.status || 'OPERATIONAL'}</div>
+          <div className="text-xl font-bold text-emerald-400">{health?.status || '--'}</div>
           <p className="text-[11px] text-slate-500 font-mono">
-            Uptime: {health?.uptime_seconds ? `${health.uptime_seconds}s` : '312.4s'}
+            Uptime: {health?.uptime_seconds !== undefined ? `${health.uptime_seconds}s` : '--'}
           </p>
         </div>
 
-        {/* Average Latency */}
         <div className="bg-slate-900/80 border border-slate-800/80 rounded-xl p-4 shadow-lg space-y-1">
           <div className="flex items-center justify-between text-xs text-slate-400">
             <span className="font-semibold uppercase tracking-wider">Average Agent Latency</span>
             <Clock className="w-4 h-4 text-cyan-400" />
           </div>
           <div className="text-xl font-bold text-white">
-            {metrics?.latencies_ms?.agent_average_execution || 265}ms
+            {isEmptyMetrics ? 'No data yet' : `${metrics?.latencies_ms?.agent_average_execution ?? 0}ms`}
           </div>
           <p className="text-[11px] text-slate-500 font-mono">
-            P95 API: {metrics?.latencies_ms?.p95_api_latency || 48}ms
+            P50: {metrics?.latencies_ms?.p50_api_latency ?? 0}ms | P95: {metrics?.latencies_ms?.p95_api_latency ?? 0}ms | P99: {metrics?.latencies_ms?.p99_api_latency ?? 0}ms
           </p>
         </div>
 
-        {/* Tokens Consumed Today */}
         <div className="bg-slate-900/80 border border-slate-800/80 rounded-xl p-4 shadow-lg space-y-1">
           <div className="flex items-center justify-between text-xs text-slate-400">
-            <span className="font-semibold uppercase tracking-wider">Tokens Consumed Today</span>
+            <span className="font-semibold uppercase tracking-wider">Tokens & Cost Today</span>
             <Cpu className="w-4 h-4 text-purple-400" />
           </div>
           <div className="text-xl font-bold text-white">
-            {metrics?.llm_token_consumption?.total_tokens_today
-              ? metrics.llm_token_consumption.total_tokens_today.toLocaleString()
-              : '161,200'}
+            {isEmptyMetrics
+              ? 'No data yet'
+              : `${(metrics?.llm_token_consumption?.total_tokens_today ?? 0).toLocaleString()} toks`}
           </div>
           <p className="text-[11px] text-slate-500 font-mono">
-            Prompt: 124.8k | Completion: 36.4k
+            In: {(metrics?.llm_token_consumption?.prompt_tokens_today ?? 0).toLocaleString()} | Out: {(metrics?.llm_token_consumption?.completion_tokens_today ?? 0).toLocaleString()} | ${(metrics?.llm_token_consumption?.estimated_cost_usd ?? 0).toFixed(4)}
           </p>
         </div>
 
-        {/* Real Model & Provider Info (Requirement 24) */}
         <div className="bg-slate-900/80 border border-slate-800/80 rounded-xl p-4 shadow-lg space-y-1">
           <div className="flex items-center justify-between text-xs text-slate-400">
             <span className="font-semibold uppercase tracking-wider">Active Inference Model</span>
             <Zap className="w-4 h-4 text-amber-400" />
           </div>
-          <div className="text-base font-bold text-amber-300 font-mono truncate" title={health?.model_name || 'qwen/qwen3.8-27b'}>
-            {health?.model_name || 'qwen/qwen3.8-27b'}
+          <div className="text-base font-bold text-amber-300 font-mono truncate" title={health?.model_name || ''}>
+            {health?.model_name || '--'}
           </div>
-          <p className="text-[11px] text-slate-400 font-mono flex items-center gap-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-            Provider: {health?.llm_provider || 'Groq Cloud API'}
+          <p className="text-[11px] text-slate-400 font-mono">
+            Provider: {health?.llm_provider || '--'} ({health?.llm_mode || '--'})
           </p>
         </div>
       </div>
@@ -145,56 +139,75 @@ export const ObservabilityPage: React.FC = () => {
       <div className="bg-slate-900/80 border border-slate-800/80 rounded-2xl p-6 shadow-xl space-y-4">
         <h3 className="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
           <ShieldCheck className="w-4 h-4 text-cyan-400" />
-          Core Subsystem Status & Health Checks
+          Core Subsystem Status & Measured Telemetry
         </h3>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs font-mono">
           <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800 space-y-1">
             <span className="text-[10px] text-slate-500 uppercase">Database</span>
-            <p className="text-emerald-400 font-bold">{health?.database || 'HEALTHY'}</p>
+            <p className="text-emerald-400 font-bold">{health?.database || '--'}</p>
           </div>
           <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800 space-y-1">
-            <span className="text-[10px] text-slate-500 uppercase">Vector Store</span>
-            <p className="text-emerald-400 font-bold">{health?.vector_store || 'HEALTHY'}</p>
+            <span className="text-[10px] text-slate-500 uppercase">RAG Store</span>
+            <p className="text-cyan-300 font-bold">{health?.vector_store || '--'}</p>
           </div>
           <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800 space-y-1">
-            <span className="text-[10px] text-slate-500 uppercase">Memory Cache</span>
-            <p className="text-cyan-300 font-bold">READY</p>
+            <span className="text-[10px] text-slate-500 uppercase">Cache</span>
+            <p className="text-cyan-300 font-bold">{health?.redis_cache || '--'}</p>
           </div>
           <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800 space-y-1">
-            <span className="text-[10px] text-slate-500 uppercase">Orchestrator</span>
-            <p className="text-emerald-400 font-bold">6/6 AGENTS</p>
+            <span className="text-[10px] text-slate-500 uppercase">Active Runs</span>
+            <p className="text-emerald-400 font-bold">{health?.active_agent_runs ?? 0} RUNNING</p>
           </div>
           <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800 space-y-1">
-            <span className="text-[10px] text-slate-500 uppercase">MCP Server</span>
-            <p className="text-emerald-400 font-bold">8 TOOLS</p>
+            <span className="text-[10px] text-slate-500 uppercase">Error Rate / Retries</span>
+            <p className="text-slate-200 font-bold">
+              {((metrics?.llm_token_consumption?.error_rate ?? 0) * 100).toFixed(1)}% / {metrics?.llm_token_consumption?.total_retries ?? 0}
+            </p>
           </div>
           <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800 space-y-1">
             <span className="text-[10px] text-slate-500 uppercase">CPU / Memory</span>
-            <p className="text-slate-200 font-bold">3.8% / 142MB</p>
+            <p className="text-slate-200 font-bold">
+              {health?.cpu_load_pct !== undefined ? `${health.cpu_load_pct}% / ${health.memory_usage_mb}MB` : '--'}
+            </p>
           </div>
         </div>
       </div>
 
-      {/* OpenTelemetry Distributed Traces Waterfall */}
+      {/* Daily Token & Cost Series */}
+      {metrics?.daily_series && metrics.daily_series.length > 0 && (
+        <div className="bg-slate-900/80 border border-slate-800/80 rounded-2xl p-6 shadow-xl space-y-3">
+          <h3 className="text-sm font-bold text-white uppercase tracking-wider">Daily LLM Token & Cost Breakdown</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs font-mono">
+            {metrics.daily_series.map((d: any) => (
+              <div key={d.date} className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between">
+                <span className="text-cyan-300">{d.date}</span>
+                <span className="text-slate-300">{d.calls} calls · {d.tokens.toLocaleString()} toks</span>
+                <span className="text-emerald-400">${Number(d.cost_usd || 0).toFixed(4)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Distributed Traces Waterfall */}
       <div className="bg-slate-900/80 border border-slate-800/80 rounded-2xl p-6 shadow-xl space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
               <GitBranch className="w-4 h-4 text-cyan-400" />
-              OpenTelemetry Distributed Agent Traces
+              Recorded Agent Execution Traces
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              End-to-end execution spans with duration breakdown, token consumption, and MCP tool invocations per incident.
+              Stored per-incident agent steps, LLM tokens, and executed tools.
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] text-slate-400 font-mono">Incident Filter:</span>
+          <div className="flex items-center gap-2 flex-wrap">
             <select
               value={selectedIncidentFilter}
               onChange={(e) => setSelectedIncidentFilter(e.target.value)}
-              className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1 text-xs text-cyan-300 font-mono focus:outline-none focus:border-cyan-500"
+              className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1 text-xs text-cyan-300 font-mono"
             >
               <option value="ALL">All Incidents ({traces.length})</option>
               {uniqueIncidentIds.map((id) => (
@@ -203,19 +216,37 @@ export const ObservabilityPage: React.FC = () => {
                 </option>
               ))}
             </select>
+            <input
+              value={agentFilter}
+              onChange={(e) => setAgentFilter(e.target.value)}
+              placeholder="Filter agent..."
+              className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1 text-xs text-slate-200 font-mono w-32"
+            />
+            <input
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              placeholder="Status..."
+              className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1 text-xs text-slate-200 font-mono w-24"
+            />
+            <button
+              onClick={() => fetchObservability(false)}
+              className="px-2.5 py-1 rounded-lg bg-cyan-950 border border-cyan-800 text-xs text-cyan-300 font-mono"
+            >
+              Apply
+            </button>
           </div>
         </div>
 
         <div className="space-y-4">
-          {filteredTraces.length > 0 ? (
-            filteredTraces.map((trace, idx) => (
+          {traces.length > 0 ? (
+            traces.map((trace, idx) => (
               <div key={idx} className="p-4 rounded-xl bg-slate-950/80 border border-slate-800 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="text-[10px] font-mono font-bold text-cyan-400">Trace: {trace.trace_id}</span>
                       {trace.incident_id && (
-                        <span className="px-1.5 py-0.2 rounded text-[9px] bg-slate-800 text-slate-300 font-mono">
+                        <span className="px-1.5 py-0.5 rounded text-[9px] bg-slate-800 text-slate-300 font-mono">
                           {trace.incident_id}
                         </span>
                       )}
@@ -223,9 +254,7 @@ export const ObservabilityPage: React.FC = () => {
                     <h4 className="text-xs font-bold text-white mt-0.5">{trace.operation}</h4>
                   </div>
                   <div className="flex items-center gap-3 text-xs font-mono">
-                    {trace.total_tokens ? (
-                      <span className="text-purple-300 text-[11px]">{trace.total_tokens} tokens</span>
-                    ) : null}
+                    <span className="text-purple-300 text-[11px]">{trace.total_tokens || 0} tokens</span>
                     <span className="text-slate-400">{trace.service}</span>
                     <span className="px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 font-bold border border-emerald-800">
                       {trace.duration_ms}ms
@@ -233,15 +262,19 @@ export const ObservabilityPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Sub-spans waterfall */}
                 <div className="space-y-2 pt-1 font-mono text-xs">
-                  {trace.spans && trace.spans.map((sp: any, i: number) => {
-                    const widthPercent = Math.max(15, Math.min(100, (sp.duration_ms / (trace.duration_ms || 1)) * 100));
+                  {(trace.spans || []).map((sp: any, i: number) => {
+                    const widthPercent = Math.max(8, Math.min(100, (sp.duration_ms / Math.max(1, trace.duration_ms)) * 100));
                     return (
                       <div key={i} className="space-y-1">
                         <div className="flex items-center justify-between text-[11px] text-slate-400">
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
                             <span className="text-slate-300 font-semibold">{sp.name}</span>
+                            {sp.model && (
+                              <span className="text-[10px] px-1 rounded bg-slate-900 border border-slate-800 text-amber-300">
+                                {sp.model}
+                              </span>
+                            )}
                             {sp.tool_calls && sp.tool_calls.length > 0 && (
                               <span className="text-[9px] px-1 rounded bg-slate-900 border border-slate-800 text-cyan-400">
                                 tools: {sp.tool_calls.join(', ')}
@@ -249,7 +282,7 @@ export const ObservabilityPage: React.FC = () => {
                             )}
                           </div>
                           <span>
-                            {sp.duration_ms}ms {sp.tokens > 0 ? `• ${sp.tokens} tokens` : ''}
+                            {sp.duration_ms}ms {sp.tokens > 0 ? `• ${sp.tokens} toks` : ''}
                           </span>
                         </div>
                         <div className="w-full bg-slate-900 rounded-full h-1.5 overflow-hidden">
@@ -266,7 +299,7 @@ export const ObservabilityPage: React.FC = () => {
             ))
           ) : (
             <div className="p-8 text-center text-slate-500 text-xs">
-              No distributed traces recorded yet for this filter.
+              No data yet. Trigger an incident pipeline to record live agent execution traces.
             </div>
           )}
         </div>

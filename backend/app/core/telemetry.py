@@ -1,4 +1,6 @@
-from typing import Any, Dict, Optional
+from collections import deque
+import time
+from typing import Any, Deque, Dict, Optional, Tuple
 from opentelemetry import trace
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
@@ -23,6 +25,45 @@ except Exception:
     pass
 
 tracer = tracer_provider.get_tracer("cybershield.telemetry")
+
+# Rolling window of recent HTTP request timings (timestamp, duration_ms, method, path, status_code)
+_REQUEST_TIMINGS: Deque[Tuple[float, float, str, str, int]] = deque(maxlen=2000)
+
+
+def record_http_request(duration_ms: float, method: str, path: str, status_code: int) -> None:
+    _REQUEST_TIMINGS.append((time.time(), float(duration_ms), method, path, int(status_code)))
+
+
+def reset_http_timings() -> None:
+    _REQUEST_TIMINGS.clear()
+
+
+def _percentile(sorted_vals: list[float], pct: float) -> float:
+    if not sorted_vals:
+        return 0.0
+    idx = min(len(sorted_vals) - 1, max(0, int(round((pct / 100.0) * (len(sorted_vals) - 1)))))
+    return round(sorted_vals[idx], 2)
+
+
+def get_request_latency_stats() -> Dict[str, Any]:
+    if not _REQUEST_TIMINGS:
+        return {
+            "sample_count": 0,
+            "p50_ms": 0.0,
+            "p95_ms": 0.0,
+            "p99_ms": 0.0,
+            "throughput_rps": 0.0,
+        }
+    durations = sorted(item[1] for item in _REQUEST_TIMINGS)
+    now = time.time()
+    recent_60s = sum(1 for item in _REQUEST_TIMINGS if item[0] >= now - 60.0)
+    return {
+        "sample_count": len(durations),
+        "p50_ms": _percentile(durations, 50),
+        "p95_ms": _percentile(durations, 95),
+        "p99_ms": _percentile(durations, 99),
+        "throughput_rps": round(recent_60s / 60.0, 3),
+    }
 
 
 def get_langfuse_client() -> Optional[Any]:

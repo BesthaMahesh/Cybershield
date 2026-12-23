@@ -271,12 +271,12 @@ export const mcpApi = {
     const res = await api.get('/mcp/tools');
     return res.data;
   },
-  executeTool: async (toolName: string, argumentsPayload: Record<string, any>, dryRun = true) => {
+  executeTool: async (toolName: string, argumentsPayload: Record<string, any>, dryRun = true, approvalToken?: string) => {
     const res = await api.post(`/mcp/tools/${toolName}/execute`, {
       tool_name: toolName,
       arguments: argumentsPayload,
       dry_run: dryRun,
-      approval_token: dryRun ? undefined : 'APPROVED_BY_ANALYST_GATEWAY',
+      approval_token: dryRun ? undefined : approvalToken,
     });
     return res.data;
   },
@@ -309,8 +309,8 @@ export const observabilityApi = {
     const res = await api.get('/observability/health');
     return res.data;
   },
-  getTraces: async () => {
-    const res = await api.get('/observability/traces');
+  getTraces: async (filters?: { incident_id?: string; agent?: string; model?: string; status?: string }) => {
+    const res = await api.get('/observability/traces', { params: filters });
     return res.data;
   },
   getMetrics: async () => {
