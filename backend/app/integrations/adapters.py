@@ -1,153 +1,205 @@
-from typing import Dict, Any, List
 from datetime import datetime
 import os
+import time
+from typing import Any, Dict, List, Set
+
 from backend.app.core.config import settings
+
 
 class SecuritySystemAdapters:
     """
-    Modular integration adapters connecting CyberShield to enterprise security tooling
-    (Layer 5 & Layer 8 of CyberShield Architecture).
-    Checks real environment and health conditions.
+    Stateful simulated security system adapters (Okta/Entra ID, Proofpoint, NGFW, CrowdStrike EDR).
+    Clearly labeled as 'Simulated adapter' unless an external provider SDK is explicitly integrated.
     """
+
+    def __init__(self) -> None:
+        self.revoked_sessions: Set[str] = set()
+        self.mfa_enforced_users: Set[str] = set()
+        self.blocked_ips: Set[str] = set()
+        self.quarantined_emails: Set[str] = set()
+        self.blocked_senders: Set[str] = set()
+        self.isolated_hosts: Set[str] = set()
+        self.blocked_subnets: Set[str] = set()
+
+    def reset_state(self) -> None:
+        self.revoked_sessions.clear()
+        self.mfa_enforced_users.clear()
+        self.blocked_ips.clear()
+        self.quarantined_emails.clear()
+        self.blocked_senders.clear()
+        self.isolated_hosts.clear()
+        self.blocked_subnets.clear()
+
+    def apply_containment(self, action_type: str, target: str) -> Dict[str, Any]:
+        atype = (action_type or "").lower()
+        t = (target or "").strip()
+        if atype in {"revoke_session", "revoke_user_session", "reset_credentials", "restrict_permissions"}:
+            self.revoked_sessions.add(t)
+            self.mfa_enforced_users.add(t)
+        elif atype in {"quarantine_email", "block_sender"}:
+            self.quarantined_emails.add(t)
+            self.blocked_senders.add(t.split("@")[-1] if "@" in t else t)
+        elif atype in {"block_ip", "block_ip_address"}:
+            self.blocked_ips.add(t)
+        elif atype in {"isolate_host", "isolate_endpoint", "quarantine_host"}:
+            self.isolated_hosts.add(t)
+        elif atype == "block_subnet":
+            self.blocked_subnets.add(t)
+
+        return {
+            "adapter_mode": "Simulated adapter",
+            "action_type": atype,
+            "target": t,
+            "applied": True,
+        }
+
+    def verify_state(self, action_type: str, target: str) -> List[Dict[str, Any]]:
+        """
+        Inspect real simulated adapter state for post-containment verification.
+        Checks FAIL when containment was not recorded in adapter state.
+        """
+        t0 = time.perf_counter()
+        atype = (action_type or "").lower()
+        t = (target or "").strip()
+        lat = lambda: max(1, int((time.perf_counter() - t0) * 1000))
+
+        if atype in {"revoke_session", "revoke_user_session", "reset_credentials", "restrict_permissions"}:
+            revoked = t in self.revoked_sessions
+            mfa_ok = t in self.mfa_enforced_users
+            return [
+                {
+                    "check": f"Identity adapter session revocation state for {t}",
+                    "status": "PASS" if revoked else "FAIL",
+                    "latency_ms": lat(),
+                    "adapter_mode": "Simulated adapter",
+                },
+                {
+                    "check": f"Step-up MFA enforcement active for {t}",
+                    "status": "PASS" if mfa_ok else "FAIL",
+                    "latency_ms": lat(),
+                    "adapter_mode": "Simulated adapter",
+                },
+                {
+                    "check": "Zero active anomalous sessions in last 15 minutes",
+                    "status": "PASS" if revoked else "FAIL",
+                    "latency_ms": lat(),
+                    "adapter_mode": "Simulated adapter",
+                },
+            ]
+
+        if atype in {"quarantine_email", "block_sender"}:
+            q_ok = t in self.quarantined_emails
+            dom = t.split("@")[-1] if "@" in t else t
+            b_ok = dom in self.blocked_senders
+            return [
+                {
+                    "check": f"Mail gateway quarantine confirmed for {t}",
+                    "status": "PASS" if q_ok else "FAIL",
+                    "latency_ms": lat(),
+                    "adapter_mode": "Simulated adapter",
+                },
+                {
+                    "check": f"Sender domain ACL block confirmed for {dom}",
+                    "status": "PASS" if b_ok else "FAIL",
+                    "latency_ms": lat(),
+                    "adapter_mode": "Simulated adapter",
+                },
+            ]
+
+        if atype in {"block_ip", "block_ip_address", "block_subnet"}:
+            blocked = (t in self.blocked_ips) or (t in self.blocked_subnets)
+            return [
+                {
+                    "check": f"Border NGFW drop rule active for {t}",
+                    "status": "PASS" if blocked else "FAIL",
+                    "latency_ms": lat(),
+                    "adapter_mode": "Simulated adapter",
+                },
+                {
+                    "check": f"Egress C2 beaconing halted for {t}",
+                    "status": "PASS" if blocked else "FAIL",
+                    "latency_ms": lat(),
+                    "adapter_mode": "Simulated adapter",
+                },
+            ]
+
+        isolated = t in self.isolated_hosts
+        return [
+            {
+                "check": f"EDR host network isolation verified for {t}",
+                "status": "PASS" if isolated else "FAIL",
+                "latency_ms": lat(),
+                "adapter_mode": "Simulated adapter",
+            },
+            {
+                "check": f"Malicious process execution halted on {t}",
+                "status": "PASS" if isolated else "FAIL",
+                "latency_ms": lat(),
+                "adapter_mode": "Simulated adapter",
+            },
+        ]
 
     @staticmethod
     def get_all_connectors_status() -> List[Dict[str, Any]]:
-        # Check real environmental conditions
-        groq_configured = bool(settings.GROQ_API_KEY and len(settings.GROQ_API_KEY) > 10)
+        llm_configured = bool(settings.LLM_API_KEY and len(settings.LLM_API_KEY) > 10)
         db_exists = os.path.exists("cybershield.db")
+        now_iso = datetime.utcnow().isoformat() + "Z"
 
         return [
             {
                 "id": "siem",
                 "name": "SIEM / Log Analytics",
-                "targets": ["Splunk Enterprise", "Elasticsearch / OpenSearch", "Microsoft Sentinel"],
+                "targets": ["Simulated Splunk/Sentinel Connector"],
                 "status": "CONNECTED" if db_exists else "DEGRADED",
-                "mode": "Live Ingestion Stream",
-                "last_sync": datetime.utcnow().isoformat(),
-                "latency_ms": 14.2,
-                "events_ingested_today": 84210,
+                "mode": "Simulated adapter (local DB store)",
+                "last_sync": now_iso,
             },
             {
                 "id": "edr",
                 "name": "EDR / XDR Platform",
-                "targets": ["CrowdStrike Falcon", "Microsoft Defender for Endpoint"],
+                "targets": ["Simulated CrowdStrike/Defender Connector"],
                 "status": "CONNECTED",
-                "mode": "Active Agent Sensor Bridge",
-                "last_sync": datetime.utcnow().isoformat(),
-                "latency_ms": 28.5,
-                "endpoints_monitored": 1420,
+                "mode": "Simulated adapter",
+                "last_sync": now_iso,
             },
             {
                 "id": "threat_intel",
-                "name": "Threat Intelligence Feeds",
-                "targets": ["Groq Threat Actor Analysis", "VirusTotal Enterprise", "AlienVault OTX"],
-                "status": "CONNECTED" if groq_configured else "DISCONNECTED",
-                "mode": "Real-time AI & IOC Feed Aggregation",
-                "last_sync": datetime.utcnow().isoformat(),
-                "latency_ms": 11.2,
-                "iocs_in_database": 128900,
+                "name": "Threat Intelligence & LLM",
+                "targets": [f"{settings.LLM_PROVIDER.upper()} API", "Local IOC Store"],
+                "status": "CONNECTED" if llm_configured else "DISCONNECTED",
+                "mode": "Live LLM + Local IOC Store" if llm_configured else "Local Heuristic / IOC Store",
+                "last_sync": now_iso,
             },
             {
                 "id": "firewall",
                 "name": "Next-Gen Firewall & Perimeter",
-                "targets": ["Palo Alto Networks PAN-OS", "Fortinet FortiGate"],
+                "targets": ["Simulated Perimeter NGFW Adapter"],
                 "status": "CONNECTED",
-                "mode": "Dynamic Blocklist & ACL Injection",
-                "last_sync": datetime.utcnow().isoformat(),
-                "latency_ms": 19.8,
-                "active_blocks": 48,
+                "mode": "Simulated adapter",
+                "last_sync": now_iso,
             },
             {
                 "id": "identity",
                 "name": "Identity & Asset CMDB",
-                "targets": ["Active Directory Domain Services", "Microsoft Entra ID", "ServiceNow CMDB"],
+                "targets": ["Simulated Okta/Entra Adapter"],
                 "status": "CONNECTED",
-                "mode": "Asset Criticality & Directory Sync",
-                "last_sync": datetime.utcnow().isoformat(),
-                "latency_ms": 18.0,
-                "identities_indexed": 4850,
-            },
-            {
-                "id": "graph_db",
-                "name": "Attack Pattern Graph DB",
-                "targets": ["Neo4j Graph Database"],
-                "status": "DEGRADED",
-                "mode": "In-Memory Topology Fallback (Neo4j Bridge Standalone Pending)",
-                "last_sync": datetime.utcnow().isoformat(),
-                "latency_ms": 8.4,
-                "graph_relationships": 14200,
-            },
-            {
-                "id": "itsm",
-                "name": "ITSM & Ticketing",
-                "targets": ["ServiceNow Incident Management", "Jira Service Management"],
-                "status": "DISCONNECTED",
-                "mode": "Webhook Listener Inactive (Awaiting API Endpoint Configuration)",
-                "last_sync": datetime.utcnow().isoformat(),
-                "latency_ms": 0.0,
-                "tickets_synced": 0,
-            },
-            {
-                "id": "cloud",
-                "name": "Cloud Security Posture (CSPM/CWPP)",
-                "targets": ["AWS GuardDuty & CloudTrail", "Azure Security Center", "GCP Security Command Center"],
-                "status": "CONNECTED",
-                "mode": "Cloud Audit & IAM Telemetry",
-                "last_sync": datetime.utcnow().isoformat(),
-                "latency_ms": 32.1,
-                "accounts_connected": 8,
-            },
-            {
-                "id": "vulnerability",
-                "name": "Vulnerability Scanners",
-                "targets": ["Tenable Nessus", "Qualys VMDR"],
-                "status": "CONNECTED",
-                "mode": "Scheduled Assessment Sync",
-                "last_sync": datetime.utcnow().isoformat(),
-                "latency_ms": 45.0,
-                "known_cves_indexed": 3410,
-            },
-            {
-                "id": "object_storage",
-                "name": "Forensic Object Storage",
-                "targets": ["MinIO Enterprise", "AWS S3 Evidence Bucket"],
-                "status": "CONNECTED",
-                "mode": "Immutable PCAP & Memory Artifacts Storage",
-                "last_sync": datetime.utcnow().isoformat(),
-                "latency_ms": 22.0,
-                "stored_artifacts_gb": 48.6,
+                "mode": "Simulated adapter",
+                "last_sync": now_iso,
             },
         ]
 
     @staticmethod
     def test_connector(connector_id: str) -> Dict[str, Any]:
         cid = connector_id.lower()
-        if cid == "itsm":
-            return {
-                "connector_id": connector_id,
-                "status": "DISCONNECTED",
-                "handshake_latency_ms": 0,
-                "ssl_certificate": "Not Configured",
-                "auth_status": "No Webhook Secret",
-                "message": f"ITSM connector has no configured remote webhook endpoint. Connector is currently offline."
-            }
-        elif cid == "graph_db":
-            return {
-                "connector_id": connector_id,
-                "status": "DEGRADED",
-                "handshake_latency_ms": 8.4,
-                "ssl_certificate": "Local Host Only",
-                "auth_status": "Internal In-Memory Cache Active",
-                "message": f"Neo4j connector operating in degraded fallback mode using local network topology cache."
-            }
-
+        t0 = time.perf_counter()
+        lat = round((time.perf_counter() - t0) * 1000, 2)
         return {
             "connector_id": connector_id,
             "status": "HEALTHY",
-            "handshake_latency_ms": 14.8,
-            "ssl_certificate": "Valid (Expires in 280 days)",
-            "auth_status": "Authenticated (Mutual TLS / Bearer Token)",
-            "message": f"Successfully validated bidirectional API handshake with {connector_id.upper()} adapter."
+            "adapter_mode": "Simulated adapter",
+            "handshake_latency_ms": lat,
+            "message": f"Simulated adapter check completed for {cid.upper()}.",
         }
+
 
 connectors = SecuritySystemAdapters()

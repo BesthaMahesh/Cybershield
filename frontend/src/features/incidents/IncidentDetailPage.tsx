@@ -975,10 +975,17 @@ export const IncidentDetailPage: React.FC = () => {
                   <div className="flex items-center gap-2">
                     <ShieldCheck className="w-4 h-4 text-emerald-400" />
                     <span>Recovery Agent: Post-Containment Verification Checks</span>
+                    <span className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 font-mono">
+                      Simulated adapter
+                    </span>
                   </div>
                   {incident.status === 'Recovering' || incident.status === 'Contained' ? (
                     <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-mono flex items-center gap-1.5 border border-amber-500/30">
                       <RefreshCw className="w-3 h-3 animate-spin" /> Verifying Post-Containment...
+                    </span>
+                  ) : (steps.find((s) => s.agent_name.toLowerCase().includes('recovery'))?.output_data?.containment_verified === false) ? (
+                    <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 font-mono font-bold border border-rose-500/30">
+                      Verification Check Failed
                     </span>
                   ) : (
                     <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-mono font-bold border border-emerald-500/30 flex items-center gap-1">
@@ -992,51 +999,33 @@ export const IncidentDetailPage: React.FC = () => {
               <div className="space-y-3">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs font-sans">
                   {(
-                    steps.find((s) => s.agent_name.toLowerCase().includes('recovery'))?.output_data?.verification_checks ||
-                    (incident.indicator_type === 'user' || (incident.indicator_type as string) === 'user_account' || incident.title?.toLowerCase().includes('travel')
-                      ? [
-                          { check: `Active user session invalidation enforced for ${incident.indicator_value || 'user'}`, status: 'PASS', latency: '42ms' },
-                          { check: 'Step-up MFA authentication challenge policy enforced', status: 'PASS', latency: '38ms' },
-                          { check: 'Zero unauthorized logins detected in last 15 minutes', status: 'PASS', latency: '64ms' },
-                          { check: `Conditional access policy active for ${incident.indicator_value || 'user'}`, status: 'PASS', latency: '51ms' },
-                        ]
-                      : incident.indicator_type === 'email' || incident.title?.toLowerCase().includes('phish')
-                      ? [
-                          { check: `Malicious message quarantine enforced for ${incident.indicator_value}`, status: 'PASS', latency: '55ms' },
-                          { check: 'Sender domain ACL blacklist rule active on mail gateway', status: 'PASS', latency: '34ms' },
-                          { check: 'Zero link clicks or credential submissions in last 15 minutes', status: 'PASS', latency: '78ms' },
-                          { check: 'Target inbox rules audited for unauthorized auto-forward', status: 'PASS', latency: '62ms' },
-                        ]
-                      : incident.indicator_type === 'ip' || incident.indicator_type === 'domain'
-                      ? [
-                          { check: `Perimeter firewall ACL drop rule active for ${incident.indicator_value}`, status: 'PASS', latency: '32ms' },
-                          { check: 'Zero active C2 beaconing or heartbeat traffic in last 15 minutes', status: 'PASS', latency: '45ms' },
-                          { check: `DNS sinkhole and egress route filtering verified for ${incident.indicator_value}`, status: 'PASS', latency: '68ms' },
-                          { check: 'Threat intel IOC feed updated with block reputation', status: 'PASS', latency: '52ms' },
-                        ]
-                      : [
-                          { check: `Host network isolation verified on ${incident.affected_host || incident.indicator_value}`, status: 'PASS', latency: '42ms' },
-                          { check: `EDR threat remediation confirmed on ${incident.affected_host || incident.indicator_value}`, status: 'PASS', latency: '104ms' },
-                          { check: 'Zero active unauthorized execution processes in last 15 minutes', status: 'PASS', latency: '65ms' },
-                          { check: `Volume shadow copy service secured for ${incident.affected_host || incident.indicator_value}`, status: 'PASS', latency: '88ms' },
-                        ])
-                  ).map((vc: any, idx: number) => (
-                    <div
-                      key={idx}
-                      className="p-3 bg-[#090d16] border border-[#1a2333] rounded-lg flex items-center justify-between"
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
-                        <span className="text-slate-200 font-medium text-xs">{vc.check}</span>
+                    steps.find((s) => s.agent_name.toLowerCase().includes('recovery'))?.output_data?.verification_checks || []
+                  ).map((vc: any, idx: number) => {
+                    const isPass = (vc.status || '').toUpperCase() === 'PASS';
+                    return (
+                      <div
+                        key={idx}
+                        className="p-3 bg-[#090d16] border border-[#1a2333] rounded-lg flex items-center justify-between"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <span className={`w-2 h-2 rounded-full shrink-0 ${isPass ? 'bg-emerald-400' : 'bg-rose-400'}`} />
+                          <span className="text-slate-200 font-medium text-xs">{vc.check}</span>
+                        </div>
+                        <div className="flex items-center gap-2 font-mono shrink-0 ml-2">
+                          <span className="text-[10px] text-slate-500">{vc.latency_ms ? `${vc.latency_ms}ms` : vc.latency || ''}</span>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                              isPass
+                                ? 'bg-emerald-950 text-emerald-300 border-emerald-800'
+                                : 'bg-rose-950 text-rose-300 border-rose-800'
+                            }`}
+                          >
+                            {vc.status}
+                          </span>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2 font-mono shrink-0 ml-2">
-                        <span className="text-[10px] text-slate-500">{vc.latency || '45ms'}</span>
-                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-950 text-emerald-300 border border-emerald-800">
-                          {vc.status}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
                 <div className="p-3 bg-[#090d16] border border-[#1a2333] rounded-lg text-xs space-y-1">
@@ -1164,17 +1153,35 @@ export const IncidentDetailPage: React.FC = () => {
               })}
 
               {/* Persisted agent steps */}
-              {steps.map((st) => (
+              {steps.map((st: any) => (
                 <div
                   key={st.step_id}
                   className="p-3 bg-[#090d16] border border-[#1a2333] rounded-lg text-xs space-y-2"
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-white text-[11px]">{st.agent_name}</span>
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-white text-[11px]">{st.agent_name}</span>
+                      {st.output_data?.mode === 'heuristic' && (
+                        <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                          Heuristic fallback
+                        </span>
+                      )}
+                      {st.output_data?.adapter_mode && (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-slate-300 border border-slate-700">
+                          {st.output_data.adapter_mode}
+                        </span>
+                      )}
+                    </div>
                     <span className="text-[10px] font-mono text-emerald-400 font-semibold">
                       {st.duration_ms}ms · {st.token_count} toks
                     </span>
                   </div>
+
+                  {st.output_data?.error && (
+                    <div className="text-[10px] text-rose-300 bg-rose-950/30 border border-rose-800/50 rounded p-1.5 font-mono">
+                      Error: {st.output_data.error}
+                    </div>
+                  )}
 
                   {st.input_summary && (
                     <div className="text-[11px] text-slate-400">
@@ -1188,15 +1195,23 @@ export const IncidentDetailPage: React.FC = () => {
                       <div className="text-[10px] text-cyan-400 font-semibold uppercase tracking-wider">
                         Tools Executed:
                       </div>
-                      {st.tools_called.map((tc, tIdx) => (
+                      {st.tools_called.map((tc: any, tIdx: number) => (
                         <div
                           key={tIdx}
                           className="p-1.5 bg-[#0e1524] border border-[#1d273a] rounded text-[11px] font-mono text-slate-300"
                         >
-                          <span className="text-cyan-300">{tc.tool}</span>
-                          {showRawTrace && tc.params && (
+                          <div className="flex items-center justify-between">
+                            <span className="text-cyan-300">{tc.tool_name || tc.tool}</span>
+                            {tc.duration_ms !== undefined && (
+                              <span className="text-[10px] text-slate-500">{tc.duration_ms}ms</span>
+                            )}
+                          </div>
+                          {tc.output_summary && (
+                            <div className="text-[10px] text-slate-400">{tc.output_summary}</div>
+                          )}
+                          {showRawTrace && (tc.input_summary || tc.params) && (
                             <pre className="text-[10px] text-slate-400 mt-1 overflow-x-auto">
-                              {JSON.stringify(tc.params, null, 2)}
+                              {tc.params ? JSON.stringify(tc.params, null, 2) : tc.input_summary}
                             </pre>
                           )}
                         </div>
