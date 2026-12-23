@@ -889,23 +889,33 @@ export const IncidentDetailPage: React.FC = () => {
                         {/* Approval buttons */}
                         {isPending && (() => {
                           const isCriticalBlastRadius = act.action_type === 'isolate_host' || act.action_type === 'block_subnet' || (act.impact && act.impact.toLowerCase().includes('offline'));
-                          const userRole = (user?.role || 'incident_responder').toLowerCase();
-                          const canApprove = !isCriticalBlastRadius || ['security_manager', 'ciso_admin', 'admin'].some((r) => userRole.includes(r));
+                          const isLowBlastRadius = ['monitor_only', 'enrich_ioc', 'add_watchlist'].includes(act.action_type || '') && !act.is_high_impact;
+                          const userRole = (user?.role || '').toLowerCase();
+                          const canReject = ['incident_responder', 'security_manager', 'ciso_admin', 'admin'].some((r) => userRole.includes(r));
+                          const canApprove = dryRun
+                            ? ['soc_analyst', 'incident_responder', 'security_manager', 'ciso_admin', 'admin'].some((r) => userRole.includes(r))
+                            : isCriticalBlastRadius
+                            ? ['security_manager', 'ciso_admin', 'admin'].some((r) => userRole.includes(r))
+                            : isLowBlastRadius
+                            ? ['soc_analyst', 'incident_responder', 'security_manager', 'ciso_admin', 'admin'].some((r) => userRole.includes(r))
+                            : ['incident_responder', 'security_manager', 'ciso_admin', 'admin'].some((r) => userRole.includes(r));
 
                           return (
                             <div className="flex flex-col items-end gap-1 shrink-0">
                               <div className="flex items-center gap-2">
-                                <button
-                                  onClick={() => handleRejectAction(act.action_id)}
-                                  disabled={approvingActionId === act.action_id}
-                                  className="px-3 py-1.5 rounded-lg border border-rose-700/50 text-rose-300 hover:bg-rose-900/40 text-xs font-semibold transition-colors disabled:opacity-40"
-                                >
-                                  Reject
-                                </button>
+                                {canReject && (
+                                  <button
+                                    onClick={() => handleRejectAction(act.action_id)}
+                                    disabled={approvingActionId === act.action_id}
+                                    className="px-3 py-1.5 rounded-lg border border-rose-700/50 text-rose-300 hover:bg-rose-900/40 text-xs font-semibold transition-colors disabled:opacity-40"
+                                  >
+                                    Reject
+                                  </button>
+                                )}
                                 <button
                                   onClick={() => handleApproveAction(act.action_id)}
                                   disabled={approvingActionId === act.action_id || !canApprove}
-                                  title={!canApprove ? "Requires Security Manager or CISO authorization" : undefined}
+                                  title={!canApprove ? (isCriticalBlastRadius ? "Requires Security Manager or CISO authorization" : "Requires Incident Responder or higher (or enable Dry-Run)") : undefined}
                                   className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors shadow-sm ${
                                     canApprove
                                       ? 'bg-emerald-600 hover:bg-emerald-500 text-white'

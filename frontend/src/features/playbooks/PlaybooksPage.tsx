@@ -16,12 +16,15 @@ import { knowledgeApi } from '../../services/api';
 import { KnowledgeDocument } from '../../types';
 import { PageHeader } from '../../components/common/PageHeader';
 import { useToast } from '../../context/ToastContext';
+import { useAuth } from '../../context/AuthContext';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { formatRelativeTime } from '../../utils/formatters';
 
 export const PlaybooksPage: React.FC = () => {
   const { toast } = useToast();
+  const { user } = useAuth();
+  const canManagePlaybooks = ['security_manager', 'ciso_admin', 'admin'].includes((user?.role || '').toLowerCase());
   const [documents, setDocuments] = useState<KnowledgeDocument[]>([]);
   const [selectedDoc, setSelectedDoc] = useState<KnowledgeDocument | null>(null);
   const [isUploading, setIsUploading] = useState(false);
@@ -98,13 +101,15 @@ export const PlaybooksPage: React.FC = () => {
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               <span>Refresh</span>
             </button>
-            <button
-              onClick={() => setIsUploading(true)}
-              className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-slate-950 font-bold text-xs shadow-md shadow-cyan-950 transition-all"
-            >
-              <Upload className="w-4 h-4" />
-              <span>Ingest New Playbook</span>
-            </button>
+            {canManagePlaybooks && (
+              <button
+                onClick={() => setIsUploading(true)}
+                className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-slate-950 font-bold text-xs shadow-md shadow-cyan-950 transition-all"
+              >
+                <Upload className="w-4 h-4" />
+                <span>Ingest New Playbook</span>
+              </button>
+            )}
           </div>
         }
       />

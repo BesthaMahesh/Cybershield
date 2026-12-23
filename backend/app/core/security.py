@@ -138,13 +138,68 @@ async def verify_global_auth(
     return user
 
 
-def require_roles(allowed_roles: List[UserRole]):
+ALL_SOC_ROLES = (
+    UserRole.SOC_ANALYST,
+    UserRole.INCIDENT_RESPONDER,
+    UserRole.SECURITY_MANAGER,
+    UserRole.ADMIN,
+    UserRole.CISO,
+)
+
+
+def require_roles(*roles):
+    normalized: list[UserRole] = []
+    for item in roles:
+        if isinstance(item, (list, tuple, set, frozenset)):
+            normalized.extend(item)
+        else:
+            normalized.append(item)
+    allowed_set = frozenset(r.value if hasattr(r, "value") else str(r) for r in normalized)
+
     def role_checker(current_user: User = Depends(get_current_user)):
-        if current_user.role not in allowed_roles and current_user.role != UserRole.ADMIN:
+        user_role_val = current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role)
+        if current_user.role not in normalized and user_role_val not in allowed_set and current_user.role != UserRole.ADMIN:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Insufficient permissions to access this resource",
             )
         return current_user
 
+    role_checker._rbac_roles = allowed_set
     return role_checker
+
+
+def _route_has_rbac(dependant) -> bool:
+    stack = list(getattr(dependant, "dependencies", []) or [])
+    visited = set()
+    while stack:
+        dep = stack.pop()
+        ident = id(dep)
+        if ident in visited:
+            continue
+        visited.add(ident)
+        call = getattr(dep, "call", None)
+        if call is not None and hasattr(call, "_rbac_roles"):
+            return True
+        stack.extend(getattr(dep, "dependencies", []) or [])
+    return False
+
+
+def verify_rbac_route_coverage(app) -> list[str]:
+    """Scan FastAPI routes and return any non-public routes missing explicit require_roles."""
+    from fastapi.routing import APIRoute
+
+    uncovered: list[str] = []
+    for route in app.routes:
+        if not isinstance(route, APIRoute):
+            continue
+        if not route.include_in_schema:
+            continue
+        for method in sorted(route.methods or []):
+            if method in {"HEAD", "OPTIONS"}:
+                continue
+            if (method, route.path) in _PUBLIC_ENDPOINTS:
+                continue
+            if not _route_has_rbac(route.dependant):
+                uncovered.append(f"{method} {route.path}")
+    return sorted(set(uncovered))

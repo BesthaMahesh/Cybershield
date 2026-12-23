@@ -10,7 +10,7 @@ from sqlalchemy.future import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.database import get_db, AsyncSessionLocal
-from backend.app.core.security import get_current_user
+from backend.app.core.security import ALL_SOC_ROLES, require_roles
 from backend.app.core.llm import llm_service
 from backend.app.core.rate_limit import chat_rate_limiter
 from backend.app.governance.guardrails import SecurityGuardrail, record_guardrail_event
@@ -23,7 +23,7 @@ from backend.app.rag.engine import rag_engine
 router = APIRouter(prefix="/chat", tags=["CyberShield AI Assistant"])
 
 @router.get("/status")
-async def get_chat_status(current_user: User = Depends(get_current_user)):
+async def get_chat_status(current_user: User = Depends(require_roles(*ALL_SOC_ROLES))):
     """Returns the current LLM provider and mode (live vs heuristic)."""
     return llm_service.get_status()
 
@@ -175,7 +175,7 @@ async def execute_tool(tool_name: str, args: Dict[str, Any], db: AsyncSession, u
 async def chat_with_assistant(
     chat_in: ChatMessage,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     # RBAC check: deactivated accounts or unauthorized roles blocked
     if current_user and not current_user.is_active:
@@ -461,7 +461,7 @@ async def get_chat_history(
     incident_id: Optional[str] = Query(None),
     limit: int = 30,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     username = current_user.username
     query = select(ChatConversation).filter(ChatConversation.username == username)

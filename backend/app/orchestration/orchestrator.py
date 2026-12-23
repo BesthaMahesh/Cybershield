@@ -250,11 +250,21 @@ class IncidentOrchestrator:
                 act.action_type in {"isolate_host", "isolate_endpoint", "block_subnet"}
                 or "offline" in (act.impact or "").lower()
             )
-            if is_critical_blast_radius and role not in {"security_manager", "ciso_admin", "admin"}:
-                raise HTTPException(
-                    status_code=http_status.HTTP_403_FORBIDDEN,
-                    detail="Forbidden: Actions with Critical blast radius require Security Manager (security_manager) or CISO (ciso_admin) authorization.",
-                )
+            is_low_blast_radius = (
+                act.action_type in {"monitor_only", "enrich_ioc", "add_watchlist"}
+                and not act.is_high_impact
+            )
+            if not dry_run:
+                if is_critical_blast_radius and role not in {"security_manager", "ciso_admin", "admin"}:
+                    raise HTTPException(
+                        status_code=http_status.HTTP_403_FORBIDDEN,
+                        detail="Forbidden: Actions with Critical blast radius require Security Manager (security_manager) or CISO (ciso_admin) authorization.",
+                    )
+                if not is_low_blast_radius and role == "soc_analyst":
+                    raise HTTPException(
+                        status_code=http_status.HTTP_403_FORBIDDEN,
+                        detail="Forbidden: SOC Analysts may only execute dry-runs or low-blast-radius actions. Containment requires Incident Responder or higher.",
+                    )
 
             is_safe_target, target_reason = SecurityGuardrail.validate_action_target(act.action_type, act.target)
             await record_guardrail_event(

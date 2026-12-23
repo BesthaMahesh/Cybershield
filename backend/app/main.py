@@ -9,7 +9,7 @@ import time
 
 from backend.app.core.config import settings
 from backend.app.core.database import engine, Base
-from backend.app.core.security import verify_global_auth
+from backend.app.core.security import ALL_SOC_ROLES, require_roles, verify_global_auth, verify_rbac_route_coverage
 from backend.app.api.v1 import auth, dashboard, threats, incidents, agents, knowledge, mcp, governance, evaluation, admin, observability, threat_intel, chat, investigations, response, integrations
 
 
@@ -116,13 +116,18 @@ async def health_check():
     }
 
 
-@app.get("/ready", tags=["Health"])
+@app.get("/ready", tags=["Health"], dependencies=[Depends(require_roles(*ALL_SOC_ROLES))])
 async def ready_check():
     return {
         "ready": True,
         "database": "connected",
         "multi_agent_orchestrator": "online",
     }
+
+
+_uncovered_routes = verify_rbac_route_coverage(app)
+if _uncovered_routes:
+    raise RuntimeError(f"Default-deny RBAC check failed: routes missing explicit require_roles: {_uncovered_routes}")
 
 
 if __name__ == "__main__":

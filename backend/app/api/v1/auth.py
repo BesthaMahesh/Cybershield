@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.core.database import get_db
 from backend.app.core.rate_limit import login_rate_limiter, account_lockout
 from backend.app.core.security import (
+    ALL_SOC_ROLES,
     verify_password,
     get_password_hash,
     create_access_token,
@@ -153,7 +154,7 @@ async def login(credentials: UserLogin, db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/me", response_model=UserResponse)
-async def get_me(current_user: User = Depends(get_current_user)):
+async def get_me(current_user: User = Depends(require_roles(*ALL_SOC_ROLES))):
     return current_user
 
 
@@ -161,7 +162,7 @@ async def get_me(current_user: User = Depends(get_current_user)):
 async def update_own_profile(
     payload: SelfProfileUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES)),
 ):
     """Allow an authenticated user to update only their own display name or password."""
     changes = []
@@ -194,7 +195,7 @@ async def update_own_profile(
 
 
 @router.post("/logout")
-async def logout(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def logout(current_user: User = Depends(require_roles(*ALL_SOC_ROLES)), db: AsyncSession = Depends(get_db)):
     audit = AuditLog(
         event_type="AUTH_LOGOUT",
         actor=current_user.username,

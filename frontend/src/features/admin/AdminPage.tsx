@@ -84,7 +84,7 @@ export const AdminPage: React.FC = () => {
             role: typeof u.role === 'object' ? u.role.value || String(u.role) : String(u.role),
             is_active: u.is_active !== false,
           }))
-        : defaultOperators;
+        : [];
 
       // Ensure logged-in user is included in the admin user list (Requirement 25)
       if (loggedInUser && !userList.some((u) => u.username === loggedInUser.username)) {

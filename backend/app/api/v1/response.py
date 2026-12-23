@@ -5,8 +5,8 @@ from sqlalchemy.future import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.database import get_db
-from backend.app.core.security import get_current_user
-from backend.app.models.user import User
+from backend.app.core.security import ALL_SOC_ROLES, require_roles
+from backend.app.models.user import User, UserRole
 from backend.app.models.incident import Incident, ResponsePlan
 from backend.app.models.audit import AuditLog
 from backend.app.schemas.incident import ResponsePlanResponse, ApprovalRequest
@@ -17,7 +17,7 @@ router = APIRouter(prefix="/response", tags=["Response & Remediation"])
 async def get_response_plan(
     incident_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     result = await db.execute(select(ResponsePlan).filter(ResponsePlan.incident_id == incident_id))
     plan = result.scalars().first()
@@ -30,7 +30,7 @@ async def approve_response_plan(
     plan_id: str,
     approval: ApprovalRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(UserRole.INCIDENT_RESPONDER, UserRole.SECURITY_MANAGER, UserRole.ADMIN))
 ):
     result = await db.execute(select(ResponsePlan).filter(ResponsePlan.plan_id == plan_id))
     plan = result.scalars().first()

@@ -6,8 +6,8 @@ from sqlalchemy.future import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.database import get_db
-from backend.app.core.security import get_current_user
-from backend.app.models.user import User
+from backend.app.core.security import ALL_SOC_ROLES, require_roles
+from backend.app.models.user import User, UserRole
 from backend.app.models.audit import AuditLog, GuardrailEvent
 
 router = APIRouter(prefix="/governance", tags=["Governance & Audit"])
@@ -16,7 +16,7 @@ router = APIRouter(prefix="/governance", tags=["Governance & Audit"])
 async def list_audit_events(
     limit: int = 50,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(UserRole.SECURITY_MANAGER, UserRole.ADMIN))
 ) -> List[Dict[str, Any]]:
     result = await db.execute(select(AuditLog).order_by(AuditLog.timestamp.desc()).limit(limit))
     records = result.scalars().all()
@@ -39,7 +39,7 @@ async def list_audit_events(
 @router.get("/policies")
 async def list_governance_policies(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES)),
 ):
     since = datetime.utcnow() - timedelta(hours=24)
     events_res = await db.execute(

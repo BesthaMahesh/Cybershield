@@ -9,8 +9,8 @@ import pypdf
 import docx2txt
 
 from backend.app.core.database import get_db
-from backend.app.core.security import get_current_user
-from backend.app.models.user import User
+from backend.app.core.security import ALL_SOC_ROLES, require_roles
+from backend.app.models.user import User, UserRole
 from backend.app.models.knowledge import KnowledgeDocument
 from backend.app.models.audit import AuditLog
 from backend.app.schemas.knowledge import (
@@ -29,7 +29,7 @@ async def list_documents(
     document_type: Optional[str] = Query(None, description="Filter by type (policy, playbook, guidance)"),
     status: Optional[str] = Query(None, description="Filter by status (Approved, Deprecated, Expired)"),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     stmt = select(KnowledgeDocument).order_by(KnowledgeDocument.created_at.desc())
     if document_type:
@@ -43,7 +43,7 @@ async def list_documents(
 async def get_document(
     doc_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     result = await db.execute(select(KnowledgeDocument).filter(KnowledgeDocument.document_id == doc_id))
     doc = result.scalars().first()
@@ -55,7 +55,7 @@ async def get_document(
 async def query_knowledge(
     query_req: KnowledgeQueryRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     result = await rag_engine.query(
         db=db,
@@ -70,7 +70,7 @@ async def query_knowledge(
 async def upload_document(
     doc_in: KnowledgeUpload,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(UserRole.SECURITY_MANAGER, UserRole.ADMIN))
 ):
     doc_count_res = await db.execute(select(KnowledgeDocument))
     count = len(doc_count_res.scalars().all()) + 1
@@ -128,7 +128,7 @@ async def upload_file_document(
     source: str = Form("Internal SecOps"),
     classification: str = Form("Internal"),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(UserRole.SECURITY_MANAGER, UserRole.ADMIN))
 ):
     filename = file.filename or "unknown_document"
     extracted_text = ""

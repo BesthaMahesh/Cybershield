@@ -5,7 +5,7 @@ from sqlalchemy.future import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.database import get_db
-from backend.app.core.security import get_current_user
+from backend.app.core.security import ALL_SOC_ROLES, require_roles
 from backend.app.models.user import User
 from backend.app.models.threat_event import SecurityEvent
 from backend.app.models.incident import Incident
@@ -17,7 +17,7 @@ START_TIME = time.time()
 @router.get("/health")
 async def get_system_health(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ) -> Dict[str, Any]:
     uptime = round(time.time() - START_TIME, 1)
     
@@ -47,7 +47,7 @@ async def get_system_health(
 @router.get("/traces")
 async def get_traces(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ) -> List[Dict[str, Any]]:
     # OpenTelemetry formatted trace spans for agent workflows linked to real incidents
     res = await db.execute(select(Incident).order_by(Incident.created_at.desc()).limit(10))
@@ -152,7 +152,7 @@ async def get_traces(
 @router.get("/metrics")
 async def get_observability_metrics(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ) -> Dict[str, Any]:
     from sqlalchemy import func
     from backend.app.models.incident import AgentStep

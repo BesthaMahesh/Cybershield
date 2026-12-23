@@ -5,7 +5,7 @@ from sqlalchemy.future import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.database import get_db
-from backend.app.core.security import get_current_user
+from backend.app.core.security import ALL_SOC_ROLES, require_roles
 from backend.app.core.llm import llm_service
 from backend.app.models.user import User
 from backend.app.models.threat_event import ThreatIntelRecord
@@ -83,7 +83,7 @@ KNOWN_IOC_DB: Dict[str, Dict[str, Any]] = {
 async def lookup_indicator(
     payload: ThreatIntelLookupRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     ioc = payload.ioc_value.strip()
     ioc_type = payload.ioc_type.lower()
@@ -156,7 +156,7 @@ async def lookup_indicator(
 async def get_lookup_history(
     limit: int = 20,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     result = await db.execute(select(ThreatIntelRecord).order_by(ThreatIntelRecord.created_at.desc()).limit(limit))
     return result.scalars().all()

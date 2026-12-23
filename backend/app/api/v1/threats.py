@@ -6,7 +6,7 @@ from sqlalchemy.future import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.database import get_db
-from backend.app.core.security import get_current_user
+from backend.app.core.security import ALL_SOC_ROLES, require_roles
 from backend.app.core.llm import llm_service
 from backend.app.governance.guardrails import SecurityGuardrail, record_guardrail_event
 from backend.app.models.user import User
@@ -65,7 +65,7 @@ def normalize_event_payload(raw: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 @router.get("/samples")
-async def get_sample_events():
+async def get_sample_events(current_user: User = Depends(require_roles(*ALL_SOC_ROLES))):
     """Provides validated sample security events for instant 1-click UI ingestion testing."""
     return [
         {
@@ -155,7 +155,7 @@ async def get_sample_events():
 async def ingest_security_events(
     payload: EventIngestRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     raw_list = payload.events if isinstance(payload.events, list) else [payload.events]
     if not raw_list:
@@ -295,7 +295,7 @@ async def list_threats(
     limit: int = 50,
     offset: int = 0,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     query = select(SecurityEvent).order_by(SecurityEvent.timestamp.desc())
     if severity:
@@ -316,7 +316,7 @@ async def list_threats(
 async def list_alerts(
     limit: int = 50,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     result = await db.execute(select(ThreatAlert).order_by(ThreatAlert.created_at.desc()).limit(limit))
     return result.scalars().all()
@@ -325,7 +325,7 @@ async def list_alerts(
 async def get_threat_event(
     event_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     result = await db.execute(select(SecurityEvent).filter(SecurityEvent.event_id == event_id))
     event = result.scalars().first()
@@ -337,7 +337,7 @@ async def get_threat_event(
 async def analyze_events(
     request: AnalyzeThreatRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     result = await db.execute(select(SecurityEvent).filter(SecurityEvent.event_id.in_(request.event_ids)))
     events = result.scalars().all()

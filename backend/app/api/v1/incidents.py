@@ -10,9 +10,9 @@ from sqlalchemy.future import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.database import get_db, AsyncSessionLocal
-from backend.app.core.security import get_current_user
+from backend.app.core.security import ALL_SOC_ROLES, require_roles
 from backend.app.core.llm import llm_service
-from backend.app.models.user import User
+from backend.app.models.user import User, UserRole
 from backend.app.models.incident import (
     Incident,
     IncidentEvent,
@@ -56,7 +56,7 @@ async def list_incidents(
     limit: int = 50,
     offset: int = 0,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     query = select(Incident).order_by(Incident.risk_score.desc(), Incident.created_at.desc())
     if status:
@@ -81,7 +81,8 @@ async def check_duplicate_incident(
     indicator: Optional[str] = Query(None),
     indicator_value: Optional[str] = Query(None),
     title: Optional[str] = Query(None),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES)),
 ):
     """
     Checks for exact or very similar open incidents with same indicator and title.
@@ -126,7 +127,7 @@ async def check_duplicate_incident(
 @router.get("/actions/pending")
 async def list_pending_actions(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     """
     Returns ALL pending containment actions across the enterprise.
@@ -166,7 +167,7 @@ async def list_pending_actions(
 @router.get("/plans/all")
 async def list_all_response_plans(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     """Backward compatibility endpoint for existing Approvals page views"""
     # Fetch from proposed_actions directly
@@ -206,7 +207,7 @@ async def create_incident(
     inc_in: IncidentCreate,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     # Single source of truth ID generation: strictly INC-YYYY-NNN
     res = await db.execute(select(Incident.incident_id))
@@ -313,7 +314,7 @@ async def create_incident(
 @router.get("/reports", response_model=List[GeneratedReportResponse])
 async def list_reports(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     """Returns all generated incident compliance reports"""
     res = await db.execute(select(GeneratedReport).order_by(GeneratedReport.created_at.desc()))
@@ -323,7 +324,7 @@ async def list_reports(
 async def get_incident(
     incident_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     res = await db.execute(select(Incident).filter(Incident.incident_id == incident_id))
     inc = res.scalars().first()
@@ -335,7 +336,7 @@ async def get_incident(
 async def get_incident_steps(
     incident_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     """Returns chronological agent steps and their structured outputs for Incident Detail UI"""
     res = await db.execute(
@@ -347,7 +348,7 @@ async def get_incident_steps(
 async def get_incident_actions(
     incident_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     """Returns all proposed actions tailored strictly for this incident"""
     res = await db.execute(
@@ -360,7 +361,7 @@ async def run_incident_pipeline(
     incident_id: str,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     """
     Manually triggers the multi-agent pipeline for this incident.
@@ -470,7 +471,7 @@ async def trigger_incident_pipeline(
     incident_id: str,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     """Backward compatibility alias for /run"""
     return await run_incident_pipeline(incident_id, background_tasks, db, current_user)
@@ -479,7 +480,7 @@ async def trigger_incident_pipeline(
 async def stream_incident_execution(
     incident_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     """
     Real-time Server-Sent Events (SSE) stream for live multi-agent execution.
@@ -547,7 +548,7 @@ async def approve_incident_action(
     payload: Optional[ApprovalActionRequest] = None,
     dry_run: Optional[bool] = Query(None),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     """
     Human Approval Gate:
@@ -575,7 +576,7 @@ async def reject_incident_action(
     payload: Optional[RejectActionRequest] = None,
     reason: Optional[str] = Query(None),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(UserRole.INCIDENT_RESPONDER, UserRole.SECURITY_MANAGER, UserRole.ADMIN))
 ):
     """
     Terminal rejection:
@@ -660,7 +661,7 @@ async def reject_incident_action(
 async def get_incident_plan(
     incident_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     # Fetch from proposed_actions first
     act_res = await db.execute(
@@ -701,7 +702,7 @@ async def get_incident_plan(
 async def get_incident_report(
     incident_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     rep_res = await db.execute(
         select(GeneratedReport).filter(GeneratedReport.incident_id == incident_id).order_by(GeneratedReport.created_at.desc())
@@ -716,7 +717,7 @@ async def get_incident_report(
 async def generate_incident_report(
     incident_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     inc_res = await db.execute(select(Incident).filter(Incident.incident_id == incident_id))
     inc = inc_res.scalars().first()
@@ -735,7 +736,7 @@ async def generate_incident_report(
     return rep_res.scalars().first()
 
 @router.get("/{incident_id}/notes", response_model=List[InvestigationNoteResponse])
-async def get_notes(incident_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+async def get_notes(incident_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(require_roles(*ALL_SOC_ROLES))):
     res = await db.execute(select(InvestigationNote).filter(InvestigationNote.incident_id == incident_id).order_by(InvestigationNote.created_at.desc()))
     return res.scalars().all()
 
@@ -744,7 +745,7 @@ async def add_note(
     incident_id: str,
     note_in: InvestigationNoteCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     analyst_name = current_user.full_name if (current_user and current_user.full_name) else "David Miller"
     note = InvestigationNote(

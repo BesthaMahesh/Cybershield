@@ -5,9 +5,9 @@ from sqlalchemy.future import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.database import get_db
-from backend.app.core.security import get_current_user
+from backend.app.core.security import ALL_SOC_ROLES, require_roles
 from backend.app.core.llm import llm_service
-from backend.app.models.user import User
+from backend.app.models.user import User, UserRole
 from backend.app.models.incident import Incident
 from backend.app.models.audit import WorkflowExecution, AuditLog
 from backend.app.orchestration.orchestrator import cybershield_graph
@@ -59,11 +59,11 @@ SCENARIOS_CATALOG = [
 ]
 
 @router.get("/scenarios")
-async def list_scenarios(current_user: User = Depends(get_current_user)):
+async def list_scenarios(current_user: User = Depends(require_roles(*ALL_SOC_ROLES))):
     return SCENARIOS_CATALOG
 
 @router.get("", response_model=List[AgentInfo])
-async def list_agents(current_user: User = Depends(get_current_user)):
+async def list_agents(current_user: User = Depends(require_roles(*ALL_SOC_ROLES))):
     return [
         AgentInfo(
             name="Threat Detection Agent",
@@ -125,7 +125,7 @@ async def list_agents(current_user: User = Depends(get_current_user)):
 async def get_workflow(
     workflow_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     result = await db.execute(select(WorkflowExecution).filter(WorkflowExecution.workflow_id == workflow_id))
     wf = result.scalars().first()
@@ -148,7 +148,7 @@ async def approve_workflow(
     workflow_id: str,
     approval: WorkflowApprovalRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(UserRole.SECURITY_MANAGER, UserRole.ADMIN))
 ):
     result = await db.execute(select(WorkflowExecution).filter(WorkflowExecution.workflow_id == workflow_id))
     wf = result.scalars().first()
@@ -239,7 +239,7 @@ async def approve_workflow(
 async def trigger_new_workflow(
     req: TriggerWorkflowRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     scenario_id = req.scenario_type or "ransomware_lateral_movement"
     matched_scenario = next((s for s in SCENARIOS_CATALOG if s["id"] == scenario_id), SCENARIOS_CATALOG[0])

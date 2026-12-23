@@ -6,7 +6,7 @@ from sqlalchemy import func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.database import get_db
-from backend.app.core.security import get_current_user
+from backend.app.core.security import ALL_SOC_ROLES, require_roles
 from backend.app.models.user import User
 from backend.app.models.threat_event import SecurityEvent, ThreatAlert
 from backend.app.models.incident import Incident, ProposedAction, AgentStep, AgentRun
@@ -17,7 +17,7 @@ router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
 @router.get("/summary")
 async def get_dashboard_summary(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ) -> Dict[str, Any]:
     # Total threats detected
     threats_res = await db.execute(select(func.count(SecurityEvent.id)))

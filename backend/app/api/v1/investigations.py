@@ -5,7 +5,7 @@ from sqlalchemy.future import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.database import get_db
-from backend.app.core.security import get_current_user
+from backend.app.core.security import ALL_SOC_ROLES, require_roles
 from backend.app.models.user import User
 from backend.app.models.incident import Incident
 
@@ -15,7 +15,7 @@ router = APIRouter(prefix="/investigations", tags=["Investigations"])
 async def get_investigation_details(
     incident_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ) -> Dict[str, Any]:
     result = await db.execute(select(Incident).filter(Incident.incident_id == incident_id))
     incident = result.scalars().first()
@@ -62,7 +62,7 @@ async def get_investigation_details(
 async def trigger_investigation_analysis(
     incident_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles(*ALL_SOC_ROLES))
 ):
     result = await db.execute(select(Incident).filter(Incident.incident_id == incident_id))
     incident = result.scalars().first()
