@@ -224,7 +224,7 @@ export const IncidentsPage: React.FC = () => {
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-xs font-mono font-bold text-cyan-400">{inc.incident_id}</span>
                   <div className="flex items-center gap-2">
-                    <SeverityBadge severity={inc.severity} />
+                    <SeverityBadge severity={inc.severity || 'Not assessed'} />
                     <StatusBadge status={inc.status} />
                   </div>
                 </div>
@@ -255,7 +255,7 @@ export const IncidentsPage: React.FC = () => {
                     <span className="text-xs font-mono font-bold text-cyan-400 bg-cyan-950/60 px-2.5 py-1 rounded border border-cyan-800/40">
                       {selectedIncident.incident_id}
                     </span>
-                    <SeverityBadge severity={selectedIncident.severity} />
+                    <SeverityBadge severity={selectedIncident.severity || 'Not assessed'} />
                     <StatusBadge status={selectedIncident.status} />
                   </div>
 

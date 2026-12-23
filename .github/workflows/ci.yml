@@ -1,0 +1,54 @@
+name: CyberShield Security & Contract CI
+
+on:
+  push:
+    branches: [main, security-remediation]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-security-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install backend dependencies
+        run: |
+          pip install -r backend/requirements.txt pytest httpx pytest-asyncio bandit pip-audit
+      - name: Run security & observability test suites
+        env:
+          JWT_SECRET: "ci-ephemeral-jwt-secret-key-min-32-chars-987654321"
+          MCP_TOKEN_SECRET: "ci-ephemeral-mcp-secret-key-min-32-chars-123456789"
+          SEED_USER_PASSWORD: "CI-Secure-Password!2026"
+        run: |
+          pytest tests/security/ tests/observability/ backend/tests/ -q
+      - name: Run Bandit SAST
+        run: bandit -r backend/app -ll -q
+
+  openapi-contract-and-frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install deps
+        run: |
+          pip install -r backend/requirements.txt
+          npm --prefix frontend ci --legacy-peer-deps
+      - name: Verify OpenAPI schema & generated TypeScript types have zero drift
+        env:
+          JWT_SECRET: "ci-ephemeral-jwt-secret-key-min-32-chars-987654321"
+          MCP_TOKEN_SECRET: "ci-ephemeral-mcp-secret-key-min-32-chars-123456789"
+        run: |
+          python scripts/generate_openapi_types.py
+          git diff --exit-code docs/openapi.schema.json frontend/src/types/openapi.generated.ts
+      - name: Typecheck & build frontend
+        run: npm --prefix frontend run build
+      - name: Audit frontend dependencies
+        run: npm --prefix frontend audit --audit-level=high

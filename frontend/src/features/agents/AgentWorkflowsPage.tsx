@@ -357,7 +357,7 @@ export const AgentWorkflowsPage: React.FC = () => {
             Execution Log (Trace Timeline)
           </h4>
           <div className="space-y-2">
-            {workflow?.steps.map((st, i) => (
+            {(workflow?.steps || []).map((st, i) => (
               <div
                 key={i}
                 className="flex items-center justify-between p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 text-xs font-mono"

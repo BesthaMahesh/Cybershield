@@ -36,10 +36,46 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+export function formatApiError(error: any): string {
+  const status = error?.response?.status;
+  const detail = error?.response?.data?.detail;
+  if (status === 401) {
+    return 'Session expired or invalid credentials. Please sign in again.';
+  }
+  if (status === 403) {
+    return typeof detail === 'string' && detail
+      ? `You don't have permission: ${detail}`
+      : "You don't have permission to perform this action.";
+  }
+  if (status === 409) {
+    return typeof detail === 'string' && detail
+      ? `State conflict: ${detail}`
+      : 'Action conflicts with current resource state.';
+  }
+  if (status === 422) {
+    if (Array.isArray(detail)) {
+      const fields = detail
+        .map((d: any) => `${Array.isArray(d.loc) ? d.loc.slice(1).join('.') : 'field'}: ${d.msg}`)
+        .join('; ');
+      return fields || 'Validation failed for submitted fields.';
+    }
+    return typeof detail === 'string' && detail ? detail : 'Validation failed for submitted fields.';
+  }
+  if (status === 429) {
+    return 'Too many requests. Please wait a moment and try again.';
+  }
+  if (status >= 500) {
+    return 'Server error occurred. Please check system health or retry shortly.';
+  }
+  return typeof detail === 'string' && detail ? detail : error?.message || 'Unexpected request error.';
+}
+
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response && error.response.status === 401) {
+    const status = error?.response?.status;
+    error.userMessage = formatApiError(error);
+    if (status === 401) {
       localStorage.removeItem('cybershield_token');
       if (!window.location.pathname.includes('/login')) {
         window.location.assign('/login');
@@ -75,10 +111,6 @@ export const authApi = {
 export const dashboardApi = {
   getSummary: async (): Promise<DashboardSummary> => {
     const res = await api.get('/dashboard/summary');
-    return res.data;
-  },
-  getThreatTrends: async () => {
-    const res = await api.get('/dashboard/threat-trends');
     return res.data;
   },
 };
@@ -154,10 +186,6 @@ export const incidentsApi = {
   },
   getInvestigationDetails: async (id: string) => {
     const res = await api.get(`/investigations/${id}`);
-    return res.data;
-  },
-  updateIncident: async (id: string, data: Partial<Incident>): Promise<Incident> => {
-    const res = await api.patch(`/incidents/${id}`, data);
     return res.data;
   },
   getNotes: async (incidentId: string): Promise<InvestigationNote[]> => {

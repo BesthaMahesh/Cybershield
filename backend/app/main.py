@@ -11,7 +11,7 @@ from backend.app.core.config import settings
 from backend.app.core.database import engine, Base
 from backend.app.core.security import ALL_SOC_ROLES, require_roles, verify_global_auth, verify_rbac_route_coverage
 from backend.app.core.telemetry import record_http_request, tracer
-from backend.app.api.v1 import auth, dashboard, threats, incidents, agents, knowledge, mcp, governance, evaluation, admin, observability, threat_intel, chat, investigations, response, integrations
+from backend.app.api.v1 import auth, dashboard, threats, incidents, agents, knowledge, mcp, governance, evaluation, admin, observability, threat_intel, chat, investigations, response, integrations, feedback
 
 
 _MAX_BODY_BYTES = 1_048_576  # 1 MB
@@ -110,6 +110,7 @@ app.include_router(chat.router, prefix=settings.API_V1_STR)
 app.include_router(investigations.router, prefix=settings.API_V1_STR)
 app.include_router(response.router, prefix=settings.API_V1_STR)
 app.include_router(integrations.router, prefix=settings.API_V1_STR)
+app.include_router(feedback.router, prefix=settings.API_V1_STR)
 
 
 @app.get("/health", tags=["Health"])

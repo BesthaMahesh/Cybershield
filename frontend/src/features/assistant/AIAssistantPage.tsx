@@ -44,6 +44,7 @@ export const AIAssistantPage: React.FC = () => {
     model?: string;
     is_available: boolean;
     mode?: string;
+    last_error_at?: string;
   } | null>(null);
 
   useEffect(() => {
