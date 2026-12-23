@@ -2,18 +2,17 @@ import json
 from pathlib import Path
 import re
 
-from fastapi.routing import APIRoute
+from backend.app.core.security import iter_api_routes
 from backend.app.main import app
 
 
 def _backend_route_set() -> set[tuple[str, str]]:
     routes: set[tuple[str, str]] = set()
-    for r in app.routes:
-        if isinstance(r, APIRoute):
-            norm = re.sub(r"\{[^}]+\}", "{}", r.path)
-            for m in r.methods or []:
-                if m not in {"HEAD", "OPTIONS"}:
-                    routes.add((m.upper(), norm))
+    for r in iter_api_routes(app.routes):
+        norm = re.sub(r"\{[^}]+\}", "{}", r.path)
+        for m in r.methods or []:
+            if m not in {"HEAD", "OPTIONS"}:
+                routes.add((m.upper(), norm))
     return routes
 
 

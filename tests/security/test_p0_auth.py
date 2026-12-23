@@ -12,7 +12,7 @@ from sqlalchemy.future import select
 
 from backend.app.core.config import settings
 from backend.app.core.database import AsyncSessionLocal
-from backend.app.core.security import create_access_token, get_password_hash
+from backend.app.core.security import create_access_token, get_password_hash, iter_api_routes
 from backend.app.main import app
 from backend.app.models.audit import AuditLog
 from backend.app.models.user import User, UserRole
@@ -34,9 +34,7 @@ async def _login(ac: AsyncClient, username: str, password: str | None = None) ->
 def _collect_protected_routes() -> list[tuple[str, str]]:
     public = {("POST", "/api/v1/auth/login"), ("GET", "/health")}
     items: list[tuple[str, str]] = []
-    for route in app.routes:
-        if not isinstance(route, APIRoute):
-            continue
+    for route in iter_api_routes(app.routes):
         if not route.include_in_schema:
             continue
         for method in sorted(route.methods or []):

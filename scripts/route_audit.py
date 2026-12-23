@@ -4,26 +4,25 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from fastapi.routing import APIRoute
+from backend.app.core.security import iter_api_routes
 from backend.app.main import app
 
 
 def collect_backend_routes():
     routes = []
-    for route in app.routes:
-        if isinstance(route, APIRoute):
-            methods = sorted(m for m in (route.methods or []) if m != "HEAD")
-            deps = []
-            for dep in route.dependant.dependencies:
-                call_name = getattr(dep.call, "__name__", str(dep.call))
-                roles = None
-                if hasattr(dep.call, "__closure__") and dep.call.__closure__:
-                    for cell in dep.call.__closure__:
-                        val = cell.cell_contents
-                        if isinstance(val, (list, tuple, set)):
-                            roles = [str(r.value if hasattr(r, "value") else r) for r in val]
-                deps.append(f"{call_name}({roles})" if roles else call_name)
-            routes.append((",".join(methods), route.path, ", ".join(deps) or "NONE"))
+    for route in iter_api_routes(app.routes):
+        methods = sorted(m for m in (route.methods or []) if m != "HEAD")
+        deps = []
+        for dep in route.dependant.dependencies:
+            call_name = getattr(dep.call, "__name__", str(dep.call))
+            roles = None
+            if hasattr(dep.call, "__closure__") and dep.call.__closure__:
+                for cell in dep.call.__closure__:
+                    val = cell.cell_contents
+                    if isinstance(val, (list, tuple, set)):
+                        roles = [str(r.value if hasattr(r, "value") else r) for r in val]
+            deps.append(f"{call_name}({roles})" if roles else call_name)
+        routes.append((",".join(methods), route.path, ", ".join(deps) or "NONE"))
     return sorted(routes, key=lambda x: (x[1], x[0]))
 
 

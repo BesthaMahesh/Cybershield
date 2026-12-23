@@ -185,14 +185,23 @@ def _route_has_rbac(dependant) -> bool:
     return False
 
 
-def verify_rbac_route_coverage(app) -> list[str]:
-    """Scan FastAPI routes and return any non-public routes missing explicit require_roles."""
+def iter_api_routes(routes):
+    """Yield APIRoute instances recursively across direct and included/mounted routers."""
     from fastapi.routing import APIRoute
 
+    for route in routes:
+        if isinstance(route, APIRoute):
+            yield route
+        elif hasattr(route, "routes") and getattr(route, "routes", None) is not None:
+            yield from iter_api_routes(route.routes)
+        elif hasattr(route, "router") and hasattr(route.router, "routes"):
+            yield from iter_api_routes(route.router.routes)
+
+
+def verify_rbac_route_coverage(app) -> list[str]:
+    """Scan FastAPI routes and return any non-public routes missing explicit require_roles."""
     uncovered: list[str] = []
-    for route in app.routes:
-        if not isinstance(route, APIRoute):
-            continue
+    for route in iter_api_routes(app.routes):
         if not route.include_in_schema:
             continue
         for method in sorted(route.methods or []):
