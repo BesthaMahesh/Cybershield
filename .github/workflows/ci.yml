@@ -40,7 +40,7 @@ jobs:
       - name: Install deps
         run: |
           pip install -r backend/requirements.txt
-          npm --prefix frontend ci --legacy-peer-deps
+          npm --prefix frontend ci
       - name: Verify OpenAPI schema & generated TypeScript types have zero drift
         env:
           JWT_SECRET: "ci-ephemeral-jwt-secret-key-min-32-chars-987654321"
