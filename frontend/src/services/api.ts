@@ -40,8 +40,9 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response && error.response.status === 401) {
+      localStorage.removeItem('cybershield_token');
       if (!window.location.pathname.includes('/login')) {
-        localStorage.removeItem('cybershield_token');
+        window.location.assign('/login');
       }
     }
     return Promise.reject(error);
@@ -170,8 +171,11 @@ export const incidentsApi = {
     });
     return res.data;
   },
-  approveAction: async (incidentId: string, actionId: string, dryRun: boolean = false) => {
-    const res = await api.post(`/incidents/${incidentId}/actions/${actionId}/approve?dry_run=${dryRun}`);
+  approveAction: async (incidentId: string, actionId: string, dryRun: boolean = false, reason?: string) => {
+    const res = await api.post(`/incidents/${incidentId}/actions/${actionId}/approve`, {
+      dry_run: dryRun,
+      reason: reason || (dryRun ? 'Dry-run simulation requested by operator' : 'Approved by authorized analyst'),
+    });
     return res.data;
   },
   rejectAction: async (incidentId: string, actionId: string, reason?: string) => {

@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.core.database import get_db
 from backend.app.core.security import get_current_user
 from backend.app.core.llm import llm_service
+from backend.app.governance.guardrails import SecurityGuardrail, record_guardrail_event
 from backend.app.models.user import User
 from backend.app.models.threat_event import SecurityEvent, ThreatAlert
 from backend.app.models.incident import Incident
@@ -167,6 +168,19 @@ async def ingest_security_events(
 
     for raw in raw_list:
         norm = normalize_event_payload(raw)
+        raw_text_blob = f"{norm['event_type']} {str(norm['raw_payload'])}"
+        is_safe_evt, inj_reason = SecurityGuardrail.inspect_untrusted_input(raw_text_blob)
+        if not is_safe_evt:
+            await record_guardrail_event(
+                db=db,
+                check_name="prompt_injection",
+                verdict="BLOCK",
+                raw_text=raw_text_blob,
+                username=current_user.username,
+                details={"surface": "threat_ingest", "reason": inj_reason},
+            )
+            norm["event_type"] = "[SANITIZED BY GUARDRAIL] Suspicious Telemetry Content"
+        norm["event_type"] = SecurityGuardrail.mask_sensitive_pii(norm["event_type"])
         evt_id = f"EVT-2026-{uuid.uuid4().hex[:6].upper()}"
         
         event = SecurityEvent(

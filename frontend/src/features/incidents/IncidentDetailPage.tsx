@@ -97,10 +97,11 @@ export const IncidentDetailPage: React.FC = () => {
   const [runningPipeline, setRunningPipeline] = useState(false);
   const [approvingActionId, setApprovingActionId] = useState<string | null>(null);
   const [dryRun, setDryRun] = useState(false);
+  const [simulationResult, setSimulationResult] = useState<any | null>(null);
   const [showRawTrace, setShowRawTrace] = useState(false);
   const [streamMessages, setStreamMessages] = useState<any[]>([]);
 
-  const streamRef = useRef<EventSource | null>(null);
+  const streamAbortRef = useRef<AbortController | null>(null);
 
   const loadData = async (showLoading = true) => {
     if (!id) return;
@@ -145,44 +146,79 @@ export const IncidentDetailPage: React.FC = () => {
 
   useEffect(() => {
     loadData();
-    // Connect SSE stream
-    if (id) {
+    if (!id) return;
+
+    const controller = new AbortController();
+    streamAbortRef.current = controller;
+
+    const connectStream = async () => {
+      const token = localStorage.getItem('cybershield_token');
+      if (!token) return;
       try {
-        const es = new EventSource(`${API_ORIGIN}/api/v1/incidents/${id}/stream`);
-        streamRef.current = es;
-
-        es.onmessage = (event) => {
-          try {
-            const data = JSON.parse(event.data);
-            if (data.event_type !== 'ping') {
-              setStreamMessages((prev) => [data, ...prev].slice(0, 50));
-            }
-            // Reload data if stage or step changed
-            if (
-              data.event_type === 'step_complete' ||
-              data.event_type === 'step_start' ||
-              data.event_type === 'stage_completed' ||
-              data.event_type === 'pipeline_completed' ||
-              data.event_type === 'done'
-            ) {
-              loadData(false);
-            }
-          } catch (e) {
-            // plain text
+        const response = await fetch(`${API_ORIGIN}/api/v1/incidents/${id}/stream`, {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: 'text/event-stream',
+          },
+          signal: controller.signal,
+        });
+        if (response.status === 401) {
+          localStorage.removeItem('cybershield_token');
+          if (!window.location.pathname.includes('/login')) {
+            window.location.assign('/login');
           }
-        };
+          return;
+        }
+        if (!response.ok || !response.body) return;
 
-        es.onerror = () => {
-          es.close();
-        };
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
 
-        return () => {
-          es.close();
-        };
-      } catch (e) {
-        console.warn('SSE connection failed, using polling fallback');
+        while (!controller.signal.aborted) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split('\n\n');
+          buffer = frames.pop() ?? '';
+
+          for (const frame of frames) {
+            const dataLines = frame
+              .split('\n')
+              .filter((line) => line.startsWith('data:'))
+              .map((line) => line.slice(5).trim());
+            if (!dataLines.length) continue;
+            try {
+              const data = JSON.parse(dataLines.join('\n'));
+              if (data.event_type !== 'ping') {
+                setStreamMessages((prev) => [data, ...prev].slice(0, 50));
+              }
+              if (
+                data.event_type === 'step_complete' ||
+                data.event_type === 'step_start' ||
+                data.event_type === 'stage_completed' ||
+                data.event_type === 'pipeline_completed' ||
+                data.event_type === 'done'
+              ) {
+                loadData(false);
+              }
+            } catch {
+              // ignore non-JSON frame
+            }
+          }
+        }
+      } catch (e: any) {
+        if (e?.name !== 'AbortError') {
+          console.warn('SSE stream closed, using polling fallback');
+        }
       }
-    }
+    };
+
+    connectStream();
+    return () => {
+      controller.abort();
+    };
   }, [id]);
 
   const handleRunPipeline = async () => {
@@ -215,7 +251,13 @@ export const IncidentDetailPage: React.FC = () => {
     try {
       setApprovingActionId(actionId);
       const res = await incidentsApi.approveAction(id, actionId, dryRun);
-      success(dryRun ? 'Simulated Dry-Run executed successfully!' : 'Action approved and executed!');
+      if (res?.simulation_only) {
+        setSimulationResult(res);
+        info('Simulation only: no live containment executed.');
+      } else {
+        setSimulationResult(null);
+        success('Action approved and executed!');
+      }
       await loadData();
     } catch (err: any) {
       error(err.response?.data?.detail || 'Failed to approve action');
@@ -890,6 +932,23 @@ export const IncidentDetailPage: React.FC = () => {
                     </div>
                   );
                 })
+              )}
+              {simulationResult?.simulation_only && (
+                <div className="p-4 rounded-xl bg-cyan-950/30 border border-cyan-500/40 space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-cyan-300">Dry-Run Preview</span>
+                    <span className="px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-200 border border-cyan-400/40 font-mono text-[10px] font-bold">
+                      Simulation only
+                    </span>
+                  </div>
+                  <p className="text-slate-300">
+                    {simulationResult.simulation_result?.would_change || simulationResult.message}
+                  </p>
+                  <div className="flex items-center gap-4 text-[11px] font-mono text-slate-400">
+                    <span>Target: <strong className="text-white">{simulationResult.target}</strong></span>
+                    <span>Risk: <strong className="text-amber-300">{simulationResult.risk_score ?? '--'}/100</strong></span>
+                  </div>
+                </div>
               )}
             </div>
           )}

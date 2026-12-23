@@ -80,4 +80,5 @@ class AccountLockoutManager:
 # Reusable rate limiters & account lockout tracker
 login_rate_limiter = InMemoryRateLimiter(requests_limit=15, time_window_seconds=60)
 chat_rate_limiter = InMemoryRateLimiter(requests_limit=45, time_window_seconds=60)
+write_rate_limiter = InMemoryRateLimiter(requests_limit=60, time_window_seconds=60)
 account_lockout = AccountLockoutManager(max_attempts=5, lockout_seconds=900)

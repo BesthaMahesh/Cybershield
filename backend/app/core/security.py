@@ -1,116 +1,150 @@
-from datetime import datetime, timedelta
-from typing import Optional, List
-import jwt
+from datetime import datetime, timedelta, timezone
+from typing import List, Optional
+
 import bcrypt
-from fastapi import Depends, HTTPException, status
+import jwt
+from jwt import InvalidTokenError
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
-from sqlalchemy.future import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.future import select
 
 from backend.app.core.config import settings
 from backend.app.core.database import get_db
+from backend.app.core.rate_limit import write_rate_limiter
 from backend.app.models.user import User, UserRole
-from backend.app.schemas.user import TokenPayload
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_STR}/auth/login")
-oauth2_scheme_optional = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_STR}/auth/login", auto_error=False)
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
+
+_PUBLIC_ENDPOINTS = {
+    ("POST", "/api/v1/auth/login"),
+    ("GET", "/health"),
+}
+
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     try:
-        return bcrypt.checkpw(plain_password.encode('utf-8'), hashed_password.encode('utf-8'))
+        return bcrypt.checkpw(plain_password.encode("utf-8"), hashed_password.encode("utf-8"))
     except Exception:
         return False
 
+
 def get_password_hash(password: str) -> str:
-    salt = bcrypt.gensalt()
-    return bcrypt.hashpw(password.encode('utf-8'), salt).decode('utf-8')
+    salt = bcrypt.gensalt(rounds=12)
+    return bcrypt.hashpw(password.encode("utf-8"), salt).decode("utf-8")
+
 
 def create_access_token(subject: str, role: str, expires_delta: Optional[timedelta] = None) -> str:
+    now = datetime.now(timezone.utc)
     if expires_delta:
-        expire = datetime.utcnow() + expires_delta
+        expire = now + expires_delta
     else:
-        expire = datetime.utcnow() + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-    
+        expire = now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+
     to_encode = {
         "sub": subject,
         "role": role,
-        "exp": expire,
-        "iat": datetime.utcnow()
+        "iss": settings.JWT_ISSUER,
+        "iat": int(now.timestamp()),
+        "exp": int(expire.timestamp()),
     }
-    encoded_jwt = jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
-    return encoded_jwt
+    return jwt.encode(to_encode, settings.JWT_SECRET, algorithm="HS256")
 
-async def get_current_user(
-    token: str = Depends(oauth2_scheme),
-    db: AsyncSession = Depends(get_db)
-) -> User:
+
+def decode_access_token(token: str) -> dict:
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",
         headers={"WWW-Authenticate": "Bearer"},
     )
+    if not token:
+        raise credentials_exception
     try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-        username: str = payload.get("sub")
-        if username is None:
+        header = jwt.get_unverified_header(token)
+        if header.get("alg") != "HS256":
             raise credentials_exception
+        payload = jwt.decode(
+            token,
+            settings.JWT_SECRET,
+            algorithms=["HS256"],
+            issuer=settings.JWT_ISSUER,
+            options={"require": ["exp", "iat", "sub", "iss"]},
+        )
+        username = payload.get("sub")
+        if not username or not isinstance(username, str):
+            raise credentials_exception
+        return payload
+    except InvalidTokenError:
+        raise credentials_exception
+    except HTTPException:
+        raise
     except Exception:
         raise credentials_exception
-        
+
+
+async def _load_active_user(token: Optional[str], db: AsyncSession) -> User:
+    credentials_exception = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Could not validate credentials",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    if not token:
+        raise credentials_exception
+
+    payload = decode_access_token(token)
+    username: str = payload["sub"]
+
     result = await db.execute(select(User).filter(User.username == username))
     user = result.scalars().first()
     if user is None:
         raise credentials_exception
     if not user.is_active:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is disabled")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Account is disabled",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     return user
 
-async def get_current_user_optional(
-    token: Optional[str] = Depends(oauth2_scheme_optional),
-    db: AsyncSession = Depends(get_db)
+
+async def get_current_user(
+    token: Optional[str] = Depends(oauth2_scheme),
+    db: AsyncSession = Depends(get_db),
 ) -> User:
-    if token:
-        try:
-            payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-            username: str = payload.get("sub")
-            if username:
-                result = await db.execute(select(User).filter(User.username == username))
-                user = result.scalars().first()
-                if user:
-                    if not user.is_active:
-                        raise HTTPException(
-                            status_code=status.HTTP_403_FORBIDDEN,
-                            detail="Account is deactivated. Operator lacks RBAC privileges."
-                        )
-                    return user
-        except HTTPException:
-            raise
-        except Exception:
-            pass
-            
-    # Default fallback user for active SOC analyst session
-    result = await db.execute(select(User).filter(User.username == "incident_responder"))
-    fallback = result.scalars().first()
-    if fallback:
-        return fallback
-        
-    return User(
-        id=0,
-        username="incident_responder",
-        full_name="David Miller",
-        email="responder@cybershield.io",
-        hashed_password="",
-        role=UserRole.INCIDENT_RESPONDER,
-        is_active=True
-    )
+    return await _load_active_user(token, db)
+
+
+async def verify_global_auth(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> Optional[User]:
+    """Global authentication dependency for all routes except explicit public allowlist."""
+    if request.method == "OPTIONS":
+        return None
+    if (request.method, request.url.path) in _PUBLIC_ENDPOINTS:
+        return None
+
+    auth_header = request.headers.get("Authorization", "")
+    token = None
+    if auth_header.lower().startswith("bearer "):
+        token = auth_header[7:].strip()
+
+    user = await _load_active_user(token, db)
+    request.state.current_user = user
+
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        await write_rate_limiter(request)
+
+    return user
+
 
 def require_roles(allowed_roles: List[UserRole]):
     def role_checker(current_user: User = Depends(get_current_user)):
         if current_user.role not in allowed_roles and current_user.role != UserRole.ADMIN:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Operation not permitted. Requires one of: {[r.value for r in allowed_roles]}"
+                detail="Insufficient permissions to access this resource",
             )
         return current_user
-    return role_checker
 
+    return role_checker

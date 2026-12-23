@@ -1,79 +1,130 @@
-import time
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.requests import Request
+import time
 
 from backend.app.core.config import settings
 from backend.app.core.database import engine, Base
-from backend.app.data_seed.seed import seed_data
-from backend.app.api.v1 import api_router
+from backend.app.core.security import verify_global_auth
+from backend.app.api.v1 import auth, dashboard, threats, incidents, agents, knowledge, mcp, governance, evaluation, admin, observability, threat_intel, chat, investigations, response, integrations
+
+
+_MAX_BODY_BYTES = 1_048_576  # 1 MB
+
+
+class MaxBodySizeMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        content_len = request.headers.get("content-length")
+        if content_len:
+            try:
+                if int(content_len) > _MAX_BODY_BYTES:
+                    return JSONResponse(
+                        status_code=413,
+                        content={"detail": f"Request body exceeds maximum allowed size ({_MAX_BODY_BYTES} bytes)."},
+                    )
+            except ValueError:
+                pass
+        if request.method in {"POST", "PUT", "PATCH"}:
+            body = await request.body()
+            if len(body) > _MAX_BODY_BYTES:
+                return JSONResponse(
+                    status_code=413,
+                    content={"detail": f"Request body exceeds maximum allowed size ({_MAX_BODY_BYTES} bytes)."},
+                )
+        return await call_next(request)
+
+
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        start_time = time.time()
+        response = await call_next(request)
+        process_time = time.time() - start_time
+        response.headers["X-Process-Time"] = str(round(process_time * 1000, 2))
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["X-XSS-Protection"] = "1; mode=block"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Content-Security-Policy"] = "default-src 'self'"
+        return response
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup: ensure tables exist and seed initial data if configured
-    print("[CyberShield] Starting up CyberShield Enterprise Backend...")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-    try:
-        await seed_data()
-    except RuntimeError as exc:
-        print(f"[CyberShield] WARNING: Initial user seeding skipped ({exc})")
+        if settings.DATABASE_URL.startswith("sqlite"):
+            res = await conn.execute(text("PRAGMA table_info(approvals)"))
+            cols = {row[1] for row in res.fetchall()}
+            if cols and "mode" not in cols:
+                await conn.execute(text("ALTER TABLE approvals ADD COLUMN mode VARCHAR(30) DEFAULT 'execute'"))
     yield
-    print("[CyberShield] Shutting down...")
+    await engine.dispose()
+
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
     version=settings.VERSION,
-    description="Autonomous Multi-Agent AI Security Incident Detection, Investigation and Response Platform",
+    description="Enterprise Autonomous Multi-Agent SOC Investigation & Response Platform",
+    docs_url=None if settings.is_production else "/docs",
+    redoc_url=None if settings.is_production else "/redoc",
+    openapi_url=None if settings.is_production else "/openapi.json",
+    dependencies=[Depends(verify_global_auth)],
     lifespan=lifespan,
-    docs_url="/docs",
-    redoc_url="/redoc",
-    openapi_url="/openapi.json"
 )
 
-# CORS Configuration
+# Configure CORS cleanly from environment
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Requested-With"],
 )
+app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(MaxBodySizeMiddleware)
 
-# Observability Middleware: Track request durations and security headers
-@app.middleware("http")
-async def add_process_time_and_security_headers(request: Request, call_next):
-    start_time = time.time()
-    response = await call_next(request)
-    process_time = time.time() - start_time
-    response.headers["X-Process-Time"] = f"{process_time:.4f}s"
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["X-Frame-Options"] = "DENY"
-    response.headers["Content-Security-Policy"] = "default-src 'self'"
-    return response
+# Include V1 API routers
+app.include_router(auth.router, prefix=settings.API_V1_STR)
+app.include_router(dashboard.router, prefix=settings.API_V1_STR)
+app.include_router(threats.router, prefix=settings.API_V1_STR)
+app.include_router(incidents.router, prefix=settings.API_V1_STR)
+app.include_router(agents.router, prefix=settings.API_V1_STR)
+app.include_router(knowledge.router, prefix=settings.API_V1_STR)
+app.include_router(mcp.router, prefix=settings.API_V1_STR)
+app.include_router(governance.router, prefix=settings.API_V1_STR)
+app.include_router(evaluation.router, prefix=settings.API_V1_STR)
+app.include_router(admin.router, prefix=settings.API_V1_STR)
+app.include_router(observability.router, prefix=settings.API_V1_STR)
+app.include_router(threat_intel.router, prefix=settings.API_V1_STR)
+app.include_router(chat.router, prefix=settings.API_V1_STR)
+app.include_router(investigations.router, prefix=settings.API_V1_STR)
+app.include_router(response.router, prefix=settings.API_V1_STR)
+app.include_router(integrations.router, prefix=settings.API_V1_STR)
 
-# Include versioned API router
-app.include_router(api_router, prefix=settings.API_V1_STR)
 
 @app.get("/health", tags=["Health"])
 async def health_check():
     return {
         "status": "healthy",
-        "service": "CyberShield Backend",
+        "service": settings.PROJECT_NAME,
         "version": settings.VERSION,
-        "environment": settings.ENVIRONMENT
+        "environment": settings.ENVIRONMENT,
     }
+
 
 @app.get("/ready", tags=["Health"])
 async def ready_check():
     return {
         "ready": True,
         "database": "connected",
-        "multi_agent_orchestrator": "online"
+        "multi_agent_orchestrator": "online",
     }
+
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("backend.app.main:app", host="0.0.0.0", port=8000, reload=True)
-
+    uvicorn.run("backend.app.main:app", host="127.0.0.1", port=8000, reload=False)

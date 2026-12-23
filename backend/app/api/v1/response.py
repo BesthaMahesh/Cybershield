@@ -36,22 +36,44 @@ async def approve_response_plan(
     plan = result.scalars().first()
     if not plan:
         raise HTTPException(status_code=404, detail="Response plan not found")
+    if plan.approval_status != "Pending Approval":
+        raise HTTPException(status_code=409, detail=f"Response plan is already '{plan.approval_status}'")
+
+    role_val = current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role)
+    if any(a.get("action_type") in {"isolate_host", "block_subnet"} for a in (plan.actions or [])):
+        if role_val not in {"security_manager", "ciso_admin", "admin"}:
+            raise HTTPException(status_code=403, detail="Insufficient privileges for high-impact response plan")
+
+    if approval.approved and approval.dry_run:
+        db.add(
+            AuditLog(
+                event_type="ACTION_DRY_RUN",
+                actor=current_user.username,
+                role=role_val,
+                action=f"Dry-run simulated response plan {plan_id}",
+                resource=plan_id,
+                status="DRY_RUN",
+                details={"notes": approval.notes, "simulation_only": True},
+            )
+        )
+        await db.commit()
+        return {"status": plan.approval_status, "dry_run": True, "simulation_only": True, "message": "Dry-run simulation completed."}
 
     if approval.approved:
         plan.approval_status = "Approved"
         plan.approved_by = current_user.username
         plan.approval_timestamp = datetime.utcnow()
-        plan.is_dry_run = approval.dry_run
+        plan.is_dry_run = False
 
         for action in plan.actions:
             action["approved"] = True
-            action["status"] = "DRY_RUN_COMMITTED" if approval.dry_run else "EXECUTED"
+            action["status"] = "EXECUTED"
 
         audit = AuditLog(
             event_type="RESPONSE_PLAN_APPROVED",
             actor=current_user.username,
-            role=current_user.role.value if hasattr(current_user.role, 'value') else str(current_user.role),
-            action=f"Approved containment plan {plan_id} (DryRun={approval.dry_run})",
+            role=role_val,
+            action=f"Approved containment plan {plan_id}",
             resource=plan_id,
             status="SUCCESS",
             details={"notes": approval.notes}

@@ -1,12 +1,14 @@
-from typing import List, Dict, Any, Optional
+from datetime import datetime, timedelta
+from typing import List, Dict, Any
 from fastapi import APIRouter, Depends
+from sqlalchemy import func
 from sqlalchemy.future import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.database import get_db
 from backend.app.core.security import get_current_user
 from backend.app.models.user import User
-from backend.app.models.audit import AuditLog
+from backend.app.models.audit import AuditLog, GuardrailEvent
 
 router = APIRouter(prefix="/governance", tags=["Governance & Audit"])
 
@@ -35,22 +37,42 @@ async def list_audit_events(
     ]
 
 @router.get("/policies")
-async def list_governance_policies(current_user: User = Depends(get_current_user)):
+async def list_governance_policies(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    since = datetime.utcnow() - timedelta(hours=24)
+    events_res = await db.execute(
+        select(GuardrailEvent).filter(GuardrailEvent.timestamp >= since)
+    )
+    events = events_res.scalars().all()
+    total_24h = len(events)
+    blocked_24h = sum(1 for e in events if (e.verdict or "").upper() == "BLOCK")
+    masked_24h = sum(1 for e in events if (e.verdict or "").upper() == "MASK")
+    target_events = [e for e in events if e.check_name == "target_protection"]
+    injection_events = [e for e in events if e.check_name in {"prompt_injection", "pii_secret_mask"}]
+
     return [
         {
             "policy_id": "POL-SEC-01",
             "name": "Mandatory Human Approval for High-Impact Containment",
             "scope": "All autonomous agent containment actions impacting >0 production endpoints",
             "enforcement": "Strict Guardrail (Orchestrator Gate)",
-            "status": "Active",
+            "status": "Active" if target_events else "Not triggered yet",
+            "events_24h": len(target_events),
+            "blocked_count": sum(1 for e in target_events if e.verdict == "BLOCK"),
+            "masked_count": 0,
             "compliance_frameworks": ["NIST CSF RS.MI-01", "ISO 27001 A.5.26"],
         },
         {
             "policy_id": "POL-SEC-02",
             "name": "Untrusted Context Sanitization & Prompt Injection Shield",
-            "scope": "Ingested SIEM logs, raw strings, and RAG external chunks",
+            "scope": "Ingested SIEM logs, chat inputs, and RAG external chunks",
             "enforcement": "Input Guardrail Filter",
-            "status": "Active",
+            "status": "Active" if injection_events else "Not triggered yet",
+            "events_24h": len(injection_events),
+            "blocked_count": blocked_24h,
+            "masked_count": masked_24h,
             "compliance_frameworks": ["OWASP Top 10 for LLM Applications LLM01"],
         },
         {
@@ -58,7 +80,10 @@ async def list_governance_policies(current_user: User = Depends(get_current_user
             "name": "Context Freshness & Stale Document Filter",
             "scope": "RAG Knowledge Base & Playbook Retrieval",
             "enforcement": "Pre-ranking metadata cutoff filter",
-            "status": "Active",
+            "status": "Active" if total_24h > 0 else "Not triggered yet",
+            "events_24h": total_24h,
+            "blocked_count": blocked_24h,
+            "masked_count": masked_24h,
             "compliance_frameworks": ["NIST CSF PR.IP-01"],
         },
         {
@@ -66,7 +91,10 @@ async def list_governance_policies(current_user: User = Depends(get_current_user
             "name": "Dry-Run Simulation Requirement Before Active Firewall Injections",
             "scope": "Edge router ACLs and perimeter security rules",
             "enforcement": "Pre-execution simulation validation",
-            "status": "Active",
+            "status": "Active" if target_events else "Not triggered yet",
+            "events_24h": len(target_events),
+            "blocked_count": sum(1 for e in target_events if e.verdict == "BLOCK"),
+            "masked_count": 0,
             "compliance_frameworks": ["ISO 27001 A.8.19"],
         },
     ]

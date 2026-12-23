@@ -10,9 +10,10 @@ from sqlalchemy.future import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.database import get_db, AsyncSessionLocal
-from backend.app.core.security import get_current_user_optional
+from backend.app.core.security import get_current_user
 from backend.app.core.llm import llm_service
 from backend.app.core.rate_limit import chat_rate_limiter
+from backend.app.governance.guardrails import SecurityGuardrail, record_guardrail_event
 from backend.app.models.user import User
 from backend.app.models.incident import Incident, ProposedAction, IncidentEvent, GeneratedReport
 from backend.app.models.threat_event import ThreatAlert, ThreatIntelRecord
@@ -22,7 +23,7 @@ from backend.app.rag.engine import rag_engine
 router = APIRouter(prefix="/chat", tags=["CyberShield AI Assistant"])
 
 @router.get("/status")
-async def get_chat_status():
+async def get_chat_status(current_user: User = Depends(get_current_user)):
     """Returns the current LLM provider and mode (live vs heuristic)."""
     return llm_service.get_status()
 
@@ -116,8 +117,21 @@ async def execute_tool(tool_name: str, args: Dict[str, Any], db: AsyncSession, u
     elif tool_name == "search_knowledge_base":
         query_text = args.get("query", "")
         rag_res = await rag_engine.query(db=db, query_text=query_text, min_freshness=0.3)
+        raw_ans = rag_res.get("answer", "No direct policy match found.")
+        safe_rag, inj_reason = SecurityGuardrail.inspect_untrusted_input(raw_ans)
+        if not safe_rag:
+            await record_guardrail_event(
+                db=db,
+                check_name="prompt_injection",
+                verdict="BLOCK",
+                raw_text=raw_ans,
+                username=username,
+                details={"surface": "rag_document", "reason": inj_reason},
+            )
+            raw_ans = "[REDACTED: Indirect prompt injection blocked inside retrieved RAG document.]"
+        raw_ans = SecurityGuardrail.mask_sensitive_pii(raw_ans)
         return {
-            "answer": rag_res.get("answer", "No direct policy match found."),
+            "answer": raw_ans,
             "citations": rag_res.get("citations", [{"document": "NIST SP 800-61 Rev 2", "version": "v2.4", "validity": "Current"}]),
             "freshness": rag_res.get("context_freshness_score", 0.95)
         }
@@ -161,7 +175,7 @@ async def execute_tool(tool_name: str, args: Dict[str, Any], db: AsyncSession, u
 async def chat_with_assistant(
     chat_in: ChatMessage,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user_optional)
+    current_user: User = Depends(get_current_user)
 ):
     # RBAC check: deactivated accounts or unauthorized roles blocked
     if current_user and not current_user.is_active:
@@ -170,8 +184,49 @@ async def chat_with_assistant(
             detail="Account is deactivated. Operator lacks RBAC privileges."
         )
 
-    user_query = chat_in.message.strip()
-    username = current_user.username if current_user else "analyst"
+    raw_query = chat_in.message.strip()
+    username = current_user.username
+
+    # Guardrail 1: Inspect untrusted chat input for prompt injection
+    is_safe, inj_reason = SecurityGuardrail.inspect_untrusted_input(raw_query)
+    if not is_safe:
+        await record_guardrail_event(
+            db=db,
+            check_name="prompt_injection",
+            verdict="BLOCK",
+            raw_text=raw_query,
+            username=username,
+            details={"surface": "chat", "reason": inj_reason},
+        )
+        await db.commit()
+        return ChatResponse(
+            reply=(
+                "### Guardrail Blocked Untrusted Prompt\n\n"
+                "Security guardrails detected and blocked a prompt-injection or policy-bypass attempt in your input. "
+                "This event has been logged."
+            ),
+            intent="guardrail_blocked",
+            confidence=0.0,
+            tools_used=[],
+            citations=[],
+            suggested_actions=[],
+            timestamp=datetime.utcnow(),
+            llm_mode="live" if llm_service.is_available() else "heuristic",
+            provider=llm_service.provider,
+        )
+
+    # Guardrail 2: Mask PII/secrets before logging or sending to LLM
+    user_query = SecurityGuardrail.mask_sensitive_pii(raw_query)
+    if user_query != raw_query:
+        await record_guardrail_event(
+            db=db,
+            check_name="pii_secret_mask",
+            verdict="MASK",
+            raw_text=raw_query,
+            username=username,
+            details={"surface": "chat"},
+        )
+
     user_lower = user_query.lower()
 
     # 1. Context Resolution (Requirement 12)
@@ -245,6 +300,19 @@ async def chat_with_assistant(
         tool_args = {"incident_id": inc_id or "INC-2026-001"}
 
     tool_result = await execute_tool(tool_name, tool_args, db, username)
+    tool_json = SecurityGuardrail.mask_sensitive_pii(json.dumps(tool_result))
+    tool_safe, tool_reason = SecurityGuardrail.inspect_untrusted_input(tool_json)
+    if not tool_safe:
+        await record_guardrail_event(
+            db=db,
+            check_name="prompt_injection",
+            verdict="BLOCK",
+            raw_text=tool_json,
+            username=username,
+            details={"surface": "tool_output", "tool": tool_name, "reason": tool_reason},
+        )
+        tool_json = json.dumps({"notice": "Tool output quarantined by indirect prompt-injection guardrail."})
+
     tools_used.append({
         "tool": tool_name,
         "input": tool_args,
@@ -259,7 +327,7 @@ async def chat_with_assistant(
         "Format replies cleanly with markdown bolding, lists, and code spans. "
         "Never pretend to directly isolate a host without human approval; if an action is proposed, refer to the Approval Card."
     )
-    user_prompt = f"User asks: '{user_query}'.\nCurrent Incident: {inc_id}.\nTool {tool_name} returned: {json.dumps(tool_result)}"
+    user_prompt = f"User asks: '{user_query}'.\nCurrent Incident: {inc_id}.\nTool {tool_name} returned: {tool_json}"
 
     llm_reply = llm_service.generate(prompt=user_prompt, system_prompt=system_prompt, max_tokens=650)
     if not llm_reply:
@@ -393,9 +461,9 @@ async def get_chat_history(
     incident_id: Optional[str] = Query(None),
     limit: int = 30,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user_optional)
+    current_user: User = Depends(get_current_user)
 ):
-    username = current_user.username if current_user else "analyst"
+    username = current_user.username
     query = select(ChatConversation).filter(ChatConversation.username == username)
     if incident_id:
         query = query.filter(ChatConversation.incident_id == incident_id)

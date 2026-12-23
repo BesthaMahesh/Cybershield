@@ -336,8 +336,17 @@ export const AdminPage: React.FC = () => {
                   <span className="text-[10px] font-mono font-bold text-cyan-400">{p.policy_id}</span>
                   <h4 className="text-xs font-bold text-white mt-0.5">{p.name}</h4>
                 </div>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-950 text-emerald-400 border border-emerald-800">
+                <span
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                    p.status === 'Active'
+                      ? 'bg-emerald-950 text-emerald-400 border-emerald-800'
+                      : p.status === 'Not triggered yet'
+                      ? 'bg-amber-950 text-amber-300 border-amber-800'
+                      : 'bg-slate-900 text-slate-400 border-slate-700'
+                  }`}
+                >
                   {p.status}
+                  {typeof p.events_24h === 'number' ? ` (${p.events_24h} events / ${p.blocked_count ?? 0} blocked / ${p.masked_count ?? 0} masked)` : ''}
                 </span>
               </div>
               <p className="text-xs text-slate-400 leading-relaxed">{p.scope}</p>

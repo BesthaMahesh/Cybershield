@@ -10,7 +10,7 @@ from sqlalchemy.future import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.database import get_db, AsyncSessionLocal
-from backend.app.core.security import get_current_user, get_current_user_optional
+from backend.app.core.security import get_current_user
 from backend.app.core.llm import llm_service
 from backend.app.models.user import User
 from backend.app.models.incident import (
@@ -33,6 +33,7 @@ from backend.app.schemas.incident import (
     ProposedActionResponse,
     ApprovalRecordResponse,
     ApprovalActionRequest,
+    RejectActionRequest,
     AgentStepResponse,
     AgentRunResponse,
     IncidentEventResponse,
@@ -55,7 +56,7 @@ async def list_incidents(
     limit: int = 50,
     offset: int = 0,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user_optional)
+    current_user: User = Depends(get_current_user)
 ):
     query = select(Incident).order_by(Incident.risk_score.desc(), Incident.created_at.desc())
     if status:
@@ -125,7 +126,7 @@ async def check_duplicate_incident(
 @router.get("/actions/pending")
 async def list_pending_actions(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user_optional)
+    current_user: User = Depends(get_current_user)
 ):
     """
     Returns ALL pending containment actions across the enterprise.
@@ -165,7 +166,7 @@ async def list_pending_actions(
 @router.get("/plans/all")
 async def list_all_response_plans(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user_optional)
+    current_user: User = Depends(get_current_user)
 ):
     """Backward compatibility endpoint for existing Approvals page views"""
     # Fetch from proposed_actions directly
@@ -205,7 +206,7 @@ async def create_incident(
     inc_in: IncidentCreate,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user_optional)
+    current_user: User = Depends(get_current_user)
 ):
     # Single source of truth ID generation: strictly INC-YYYY-NNN
     res = await db.execute(select(Incident.incident_id))
@@ -225,10 +226,10 @@ async def create_incident(
     ind_val = inc_in.indicator_value or ("admin.ravi" if "user" in ind_type or "travel" in title_lower else ("198.51.100.42" if ind_type == "ip" else "malware_payload.bin"))
     affected_host = inc_in.affected_host or (inc_in.affected_assets[0] if inc_in.affected_assets else None)
 
-    # Initial state: Investigating (pipeline starts at Detection Agent)
-    analyst_name = current_user.full_name if (current_user and current_user.full_name) else "David Miller"
-    operator_name = current_user.full_name if (current_user and current_user.full_name) else (current_user.username if current_user else "analyst")
-    user_role = current_user.role.value if (current_user and hasattr(current_user.role, 'value')) else "incident_responder"
+    # Initial state: New
+    analyst_name = current_user.full_name or current_user.username
+    operator_name = current_user.full_name or current_user.username
+    user_role = current_user.role.value if hasattr(current_user.role, 'value') else str(current_user.role)
 
     incident = Incident(
         incident_id=inc_id,
@@ -312,7 +313,7 @@ async def create_incident(
 @router.get("/reports", response_model=List[GeneratedReportResponse])
 async def list_reports(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user_optional)
+    current_user: User = Depends(get_current_user)
 ):
     """Returns all generated incident compliance reports"""
     res = await db.execute(select(GeneratedReport).order_by(GeneratedReport.created_at.desc()))
@@ -322,7 +323,7 @@ async def list_reports(
 async def get_incident(
     incident_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user_optional)
+    current_user: User = Depends(get_current_user)
 ):
     res = await db.execute(select(Incident).filter(Incident.incident_id == incident_id))
     inc = res.scalars().first()
@@ -334,7 +335,7 @@ async def get_incident(
 async def get_incident_steps(
     incident_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user_optional)
+    current_user: User = Depends(get_current_user)
 ):
     """Returns chronological agent steps and their structured outputs for Incident Detail UI"""
     res = await db.execute(
@@ -346,7 +347,7 @@ async def get_incident_steps(
 async def get_incident_actions(
     incident_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user_optional)
+    current_user: User = Depends(get_current_user)
 ):
     """Returns all proposed actions tailored strictly for this incident"""
     res = await db.execute(
@@ -359,7 +360,7 @@ async def run_incident_pipeline(
     incident_id: str,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user_optional)
+    current_user: User = Depends(get_current_user)
 ):
     """
     Manually triggers the multi-agent pipeline for this incident.
@@ -367,7 +368,7 @@ async def run_incident_pipeline(
     Returns 409 Conflict if pipeline is already running or completed.
     Enforces RBAC: incident_responder, soc_analyst, security_manager, ciso_admin, admin.
     """
-    user_role = current_user.role.value if (current_user and hasattr(current_user.role, 'value')) else (current_user.role if current_user else "incident_responder")
+    user_role = current_user.role.value if hasattr(current_user.role, 'value') else str(current_user.role)
     if current_user and not current_user.is_active:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -469,7 +470,7 @@ async def trigger_incident_pipeline(
     incident_id: str,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user_optional)
+    current_user: User = Depends(get_current_user)
 ):
     """Backward compatibility alias for /run"""
     return await run_incident_pipeline(incident_id, background_tasks, db, current_user)
@@ -478,7 +479,7 @@ async def trigger_incident_pipeline(
 async def stream_incident_execution(
     incident_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user_optional)
+    current_user: User = Depends(get_current_user)
 ):
     """
     Real-time Server-Sent Events (SSE) stream for live multi-agent execution.
@@ -544,104 +545,122 @@ async def approve_incident_action(
     incident_id: str,
     action_id: str,
     payload: Optional[ApprovalActionRequest] = None,
+    dry_run: Optional[bool] = Query(None),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user_optional)
+    current_user: User = Depends(get_current_user)
 ):
     """
     Human Approval Gate:
-    Idempotent approval that advances status Contained -> Recovering -> Resolved.
-    Enforces server-side RBAC: Critical blast radius actions require security_manager or ciso_admin.
-    Rejects cannot be approved.
-    Writes exactly ONE AuditLog and ONE ApprovalRecord entry with real logged-in user.
+    Strict server-side validation, RBAC blast-radius enforcement, end-to-end dry_run support,
+    and single-use MCP token issuance.
     """
-    act_res = await db.execute(
-        select(ProposedAction).filter(ProposedAction.incident_id == incident_id, ProposedAction.action_id == action_id)
-    )
-    act = act_res.scalars().first()
-    if act and act.status == "Rejected":
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Cannot approve a rejected action. This action has been terminated."
-        )
+    user_role = current_user.role.value if hasattr(current_user.role, 'value') else str(current_user.role)
+    operator_name = current_user.username
+    reason = payload.reason if (payload and payload.reason) else "Authorized by operator under SOC Policy §4.2"
+    effective_dry_run = payload.dry_run if payload is not None else bool(dry_run)
 
-    inc_res = await db.execute(select(Incident).filter(Incident.incident_id == incident_id))
-    inc = inc_res.scalars().first()
-
-    # RBAC check: Only security_manager or ciso_admin can approve Critical blast radius actions (Requirement 11)
-    is_critical_blast_radius = (act and act.action_type in ["isolate_host", "block_subnet"]) or (act and "offline" in (act.impact or "").lower())
-    user_role = current_user.role.value if (current_user and hasattr(current_user.role, 'value')) else (current_user.role if current_user else "incident_responder")
-    
-    if is_critical_blast_radius and user_role not in ["security_manager", "ciso_admin", "admin"]:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Forbidden: Actions with Critical blast radius require Security Manager (security_manager) or CISO (ciso_admin) authorization."
-        )
-
-    operator_name = current_user.full_name if (current_user and current_user.full_name) else (current_user.username if current_user else "David Miller")
-    role_name = user_role
-    reason = payload.reason if payload and payload.reason else "Authorized by operator under SOC Policy §4.2"
-    dry_run = payload.dry_run if payload else False
-
-    result = await orchestrator.approve_and_complete_pipeline(
+    return await orchestrator.approve_and_complete_pipeline(
         incident_id=incident_id,
         action_id=action_id,
         approved_by=operator_name,
-        role=role_name,
+        role=user_role,
         reason=reason,
-        dry_run=dry_run
+        dry_run=effective_dry_run,
     )
-    return result
 
 @router.post("/{incident_id}/actions/{action_id}/reject")
 async def reject_incident_action(
     incident_id: str,
     action_id: str,
-    reason: Optional[str] = "Rejected by operator",
+    payload: Optional[RejectActionRequest] = None,
+    reason: Optional[str] = Query(None),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user_optional)
+    current_user: User = Depends(get_current_user)
 ):
     """
     Terminal rejection:
-    Action is marked Rejected, cannot be approved afterwards.
-    Incident transitions to 'Needs Re-Plan' / 'Re-Planning' stage with an audit entry.
+    Validates incident, action, Pending/Awaiting Approval/WAITING_APPROVAL gate state,
+    marks action Rejected, and transitions incident to 'Needs re-plan'.
     """
-    act_res = await db.execute(
-        select(ProposedAction).filter(ProposedAction.incident_id == incident_id, ProposedAction.action_id == action_id)
-    )
-    act = act_res.scalars().first()
-    if act:
-        act.status = "Rejected"
+    inc = (await db.execute(select(Incident).filter(Incident.incident_id == incident_id))).scalars().first()
+    if not inc:
+        raise HTTPException(status_code=404, detail=f"Incident {incident_id} not found")
 
-    inc_res = await db.execute(
-        select(Incident).filter(Incident.incident_id == incident_id)
-    )
-    inc = inc_res.scalars().first()
-    if inc:
-        inc.status = "Needs Re-Plan"
-        inc.current_stage = "Re-Planning"
-        inc.updated_at = datetime.utcnow()
+    act = (
+        await db.execute(
+            select(ProposedAction).filter(
+                ProposedAction.incident_id == incident_id,
+                ProposedAction.action_id == action_id,
+            )
+        )
+    ).scalars().first()
+    if not act:
+        raise HTTPException(status_code=404, detail=f"Action {action_id} not found for incident {incident_id}")
 
-    operator = current_user.username if current_user else "analyst"
-    role = current_user.role.value if (current_user and hasattr(current_user.role, 'value')) else "incident_responder"
+    if act.status != "Pending":
+        raise HTTPException(status_code=409, detail=f"Action {action_id} is '{act.status}', cannot reject.")
+    if inc.status != "Awaiting Approval":
+        raise HTTPException(status_code=409, detail=f"Incident {incident_id} is '{inc.status}', not 'Awaiting Approval'.")
 
-    audit = AuditLog(
-        event_type="ACTION_REJECTED",
-        actor=operator,
-        role=role,
-        action=f"Rejected action {action_id} for incident {incident_id}: {reason}",
-        resource=action_id,
-        status="REJECTED"
+    active_run = (
+        await db.execute(
+            select(AgentRun).filter(
+                AgentRun.incident_id == incident_id,
+                AgentRun.status == "WAITING_APPROVAL",
+                AgentRun.current_stage == "Approval Gate",
+            )
+        )
+    ).scalars().first()
+    if not active_run:
+        raise HTTPException(status_code=409, detail="No active pipeline run paused at Approval Gate.")
+
+    reject_reason = (payload.reason if payload and payload.reason else reason) or "Rejected by operator"
+    operator = current_user.username
+    role = current_user.role.value if hasattr(current_user.role, 'value') else str(current_user.role)
+
+    act.status = "Rejected"
+    inc.status = "Needs re-plan"
+    inc.current_stage = "Re-Planning"
+    inc.updated_at = datetime.utcnow()
+    active_run.status = "REJECTED"
+
+    db.add(
+        ApprovalRecord(
+            approval_id=f"REJ-{incident_id}-{uuid.uuid4().hex[:6]}",
+            incident_id=incident_id,
+            action_id=action_id,
+            approved_by=operator,
+            role=role,
+            reason=reject_reason,
+            is_dry_run=False,
+            mode="reject",
+            status="REJECTED",
+            timestamp=datetime.utcnow(),
+        )
     )
-    db.add(audit)
+    db.add(
+        AuditLog(
+            event_type="ACTION_REJECTED",
+            actor=operator,
+            role=role,
+            action=f"Rejected action {action_id} for incident {incident_id}: {reject_reason}",
+            resource=action_id,
+            status="REJECTED",
+        )
+    )
     await db.commit()
-    return {"status": "SUCCESS", "message": f"Action {action_id} rejected. Incident transitioned to Needs Re-Plan.", "action_id": action_id}
+    return {
+        "status": "Needs re-plan",
+        "message": f"Action {action_id} rejected. Incident transitioned to Needs re-plan.",
+        "action_id": action_id,
+    }
 
 # Response Plan backwards compatibility
 @router.get("/{incident_id}/plan", response_model=ResponsePlanResponse)
 async def get_incident_plan(
     incident_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user_optional)
+    current_user: User = Depends(get_current_user)
 ):
     # Fetch from proposed_actions first
     act_res = await db.execute(
@@ -682,7 +701,7 @@ async def get_incident_plan(
 async def get_incident_report(
     incident_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user_optional)
+    current_user: User = Depends(get_current_user)
 ):
     rep_res = await db.execute(
         select(GeneratedReport).filter(GeneratedReport.incident_id == incident_id).order_by(GeneratedReport.created_at.desc())
@@ -697,7 +716,7 @@ async def get_incident_report(
 async def generate_incident_report(
     incident_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user_optional)
+    current_user: User = Depends(get_current_user)
 ):
     inc_res = await db.execute(select(Incident).filter(Incident.incident_id == incident_id))
     inc = inc_res.scalars().first()
@@ -706,7 +725,7 @@ async def generate_incident_report(
 
     act_res = await db.execute(select(ProposedAction).filter(ProposedAction.incident_id == incident_id))
     primary_act = act_res.scalars().first()
-    operator_name = current_user.full_name if (current_user and current_user.full_name) else "David Miller"
+    operator_name = current_user.full_name or current_user.username
 
     await orchestrator._run_reporting_agent(db=db, inc=inc, run=None, act=primary_act, approved_by=operator_name, callback=None)
 
@@ -716,7 +735,7 @@ async def generate_incident_report(
     return rep_res.scalars().first()
 
 @router.get("/{incident_id}/notes", response_model=List[InvestigationNoteResponse])
-async def get_notes(incident_id: str, db: AsyncSession = Depends(get_db)):
+async def get_notes(incident_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     res = await db.execute(select(InvestigationNote).filter(InvestigationNote.incident_id == incident_id).order_by(InvestigationNote.created_at.desc()))
     return res.scalars().all()
 
@@ -725,7 +744,7 @@ async def add_note(
     incident_id: str,
     note_in: InvestigationNoteCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user_optional)
+    current_user: User = Depends(get_current_user)
 ):
     analyst_name = current_user.full_name if (current_user and current_user.full_name) else "David Miller"
     note = InvestigationNote(

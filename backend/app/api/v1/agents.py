@@ -154,6 +154,11 @@ async def approve_workflow(
     wf = result.scalars().first()
     if not wf:
         raise HTTPException(status_code=404, detail="Workflow not found")
+    if wf.status != "WAITING_APPROVAL":
+        raise HTTPException(status_code=409, detail=f"Workflow is '{wf.status}', expected WAITING_APPROVAL")
+    role_val = current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role)
+    if approval.approved and role_val not in {"security_manager", "ciso_admin", "admin"}:
+        raise HTTPException(status_code=403, detail="Host containment workflow approval requires security_manager or ciso_admin")
 
     if approval.approved:
         # Run graph continuation through LangGraph

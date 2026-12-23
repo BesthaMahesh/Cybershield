@@ -2,6 +2,7 @@ import asyncio
 import json
 import re
 import time
+import uuid
 from datetime import datetime, timedelta
 from typing import Dict, Any, List, Optional
 from sqlalchemy.future import select
@@ -9,6 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.database import AsyncSessionLocal
 from backend.app.core.llm import llm_service
+from backend.app.governance.guardrails import SecurityGuardrail, record_guardrail_event
+from backend.app.mcp.server import mcp_server, map_action_to_mcp_tool, issue_mcp_approval_token
 from backend.app.models.threat_event import ThreatIntelRecord
 from backend.app.models.incident import (
     Incident,
@@ -188,104 +191,196 @@ class IncidentOrchestrator:
         role: str,
         reason: str = "Authorized by SOC Analyst",
         dry_run: bool = False,
-        event_callback = None
+        event_callback=None,
     ) -> Dict[str, Any]:
         """
-        Idempotent human approval execution:
-        Creates exactly ONE ApprovalRecord and ONE AuditLog entry.
-        Executes Recovery Agent and Reporting Agent, advancing status to Contained -> Recovering -> Resolved.
+        Strict human approval gate execution:
+        Verifies incident exists, action exists & belongs to incident & is Pending,
+        incident is Awaiting Approval, and an active pipeline run is paused at Approval Gate.
+        In dry_run=True mode, runs adapter.simulate() ONLY without mutating state or triggering recovery.
         """
+        from fastapi import HTTPException, status as http_status
+
         async with AsyncSessionLocal() as db:
             inc_res = await db.execute(select(Incident).filter(Incident.incident_id == incident_id))
             inc = inc_res.scalars().first()
             if not inc:
-                raise ValueError(f"Incident {incident_id} not found")
+                raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail=f"Incident {incident_id} not found")
 
-            # Check if this action was already approved (Idempotent guarantee - Requirement 1)
-            existing_approval = await db.execute(
-                select(ApprovalRecord).filter(
-                    ApprovalRecord.incident_id == incident_id,
-                    ApprovalRecord.action_id == action_id,
-                    ApprovalRecord.status == "APPROVED"
-                )
-            )
-            if existing_approval.scalars().first():
-                # Already approved - return current state cleanly without duplicate audit log
-                return {
-                    "status": inc.status,
-                    "message": f"Action {action_id} already approved and committed.",
-                    "already_approved": True
-                }
-
-            # 1. Update ProposedAction status
             act_res = await db.execute(
                 select(ProposedAction).filter(
                     ProposedAction.incident_id == incident_id,
-                    ProposedAction.action_id == action_id
+                    ProposedAction.action_id == action_id,
                 )
             )
             act = act_res.scalars().first()
-            if act:
-                if act.status == "Rejected":
-                    raise ValueError(f"Cannot approve rejected action {action_id}. Action is terminal.")
-                act.status = "Dry-Run" if dry_run else "Executed"
+            if not act:
+                raise HTTPException(
+                    status_code=http_status.HTTP_404_NOT_FOUND,
+                    detail=f"Action {action_id} not found for incident {incident_id}",
+                )
 
-            # 2. Add ApprovalRecord
-            approval = ApprovalRecord(
-                approval_id=f"APPR-{incident_id}-{int(time.time()) % 10000}",
-                incident_id=incident_id,
+            if act.status != "Pending":
+                raise HTTPException(
+                    status_code=http_status.HTTP_409_CONFLICT,
+                    detail=f"Action {action_id} is in state '{act.status}' and cannot be approved.",
+                )
+
+            if inc.status != "Awaiting Approval":
+                raise HTTPException(
+                    status_code=http_status.HTTP_409_CONFLICT,
+                    detail=f"Incident {incident_id} is in state '{inc.status}', expected 'Awaiting Approval'.",
+                )
+
+            run_res = await db.execute(
+                select(AgentRun).filter(
+                    AgentRun.incident_id == incident_id,
+                    AgentRun.status == "WAITING_APPROVAL",
+                    AgentRun.current_stage == "Approval Gate",
+                )
+            )
+            active_run = run_res.scalars().first()
+            if not active_run:
+                raise HTTPException(
+                    status_code=http_status.HTTP_409_CONFLICT,
+                    detail=f"No active pipeline run paused at Approval Gate for incident {incident_id}.",
+                )
+
+            is_critical_blast_radius = (
+                act.action_type in {"isolate_host", "isolate_endpoint", "block_subnet"}
+                or "offline" in (act.impact or "").lower()
+            )
+            if is_critical_blast_radius and role not in {"security_manager", "ciso_admin", "admin"}:
+                raise HTTPException(
+                    status_code=http_status.HTTP_403_FORBIDDEN,
+                    detail="Forbidden: Actions with Critical blast radius require Security Manager (security_manager) or CISO (ciso_admin) authorization.",
+                )
+
+            is_safe_target, target_reason = SecurityGuardrail.validate_action_target(act.action_type, act.target)
+            await record_guardrail_event(
+                db=db,
+                check_name="target_protection",
+                verdict="ALLOW" if is_safe_target else "BLOCK",
+                raw_text=f"{act.action_type}:{act.target}",
+                username=approved_by,
+                details={"incident_id": incident_id, "action_id": action_id, "reason": target_reason},
+            )
+            if not is_safe_target:
+                await db.commit()
+                raise HTTPException(status_code=http_status.HTTP_403_FORBIDDEN, detail=target_reason)
+
+            mcp_tool_name, mcp_args = map_action_to_mcp_tool(act.action_type, act.target)
+
+            if dry_run:
+                sim_res = mcp_server.simulate(mcp_tool_name, mcp_args)
+                db.add(
+                    ApprovalRecord(
+                        approval_id=f"DRY-{incident_id}-{uuid.uuid4().hex[:6]}",
+                        incident_id=incident_id,
+                        action_id=action_id,
+                        approved_by=approved_by,
+                        role=role,
+                        reason=reason,
+                        is_dry_run=True,
+                        mode="dry_run",
+                        status="DRY_RUN",
+                        timestamp=datetime.utcnow(),
+                    )
+                )
+                db.add(
+                    AuditLog(
+                        event_type="ACTION_DRY_RUN",
+                        actor=approved_by,
+                        role=role,
+                        action=f"Simulated containment action {action_id} for {incident_id} (Target: {act.target})",
+                        resource=action_id,
+                        status="DRY_RUN",
+                        details={"dry_run": True, "simulation_only": True, "reason": reason, "target": act.target},
+                    )
+                )
+                await db.commit()
+                return {
+                    "status": inc.status,
+                    "dry_run": True,
+                    "simulation_only": True,
+                    "message": f"Simulation completed for {action_id}. No state mutated.",
+                    "simulation_result": sim_res,
+                    "target": act.target,
+                    "risk_score": inc.risk_score,
+                    "already_approved": False,
+                }
+
+            mcp_approval_token = issue_mcp_approval_token(
                 action_id=action_id,
-                approved_by=approved_by,
-                role=role,
-                reason=reason,
-                is_dry_run=dry_run,
-                status="APPROVED",
-                timestamp=datetime.utcnow()
+                incident_id=incident_id,
+                tool_name=mcp_tool_name,
+                arguments=mcp_args,
+                approver=approved_by,
             )
-            db.add(approval)
 
-            # 3. Add single AuditLog entry
-            audit = AuditLog(
-                event_type="ACTION_APPROVED",
-                actor=approved_by,
-                role=role,
-                action=f"Approved containment action {action_id} for {incident_id} (Target: {act.target if act else incident_id})",
-                resource=action_id,
-                status="SUCCESS",
-                details={"dry_run": dry_run, "reason": reason, "target": act.target if act else incident_id}
+            act.status = "Executed"
+            active_run.status = "RESUMED"
+
+            db.add(
+                ApprovalRecord(
+                    approval_id=f"APPR-{incident_id}-{uuid.uuid4().hex[:6]}",
+                    incident_id=incident_id,
+                    action_id=action_id,
+                    approved_by=approved_by,
+                    role=role,
+                    reason=reason,
+                    is_dry_run=False,
+                    mode="execute",
+                    status="APPROVED",
+                    timestamp=datetime.utcnow(),
+                )
             )
-            db.add(audit)
+            db.add(
+                AuditLog(
+                    event_type="ACTION_APPROVED",
+                    actor=approved_by,
+                    role=role,
+                    action=f"Approved containment action {action_id} for {incident_id} (Target: {act.target})",
+                    resource=action_id,
+                    status="SUCCESS",
+                    details={"dry_run": False, "reason": reason, "target": act.target},
+                )
+            )
 
-            # Move status to Contained immediately
             inc.status = "Contained"
             inc.current_stage = "Response"
             inc.updated_at = datetime.utcnow()
             await db.commit()
 
             if event_callback:
-                await event_callback("step_complete", {
-                    "stage": "Approval Gate",
-                    "status": "Contained",
-                    "action_id": action_id,
-                    "approved_by": approved_by
-                })
+                await event_callback(
+                    "step_complete",
+                    {
+                        "stage": "Approval Gate",
+                        "status": "Contained",
+                        "action_id": action_id,
+                        "approved_by": approved_by,
+                    },
+                )
 
-        # Launch staged transitions in background (Contained -> Recovering -> Resolved)
         asyncio.create_task(
             self._run_staged_post_approval_lifecycle(
                 incident_id=incident_id,
                 action_id=action_id,
                 approved_by=approved_by,
                 role=role,
-                dry_run=dry_run,
-                event_callback=event_callback
+                dry_run=False,
+                event_callback=event_callback,
             )
         )
 
         return {
             "status": "Contained",
+            "dry_run": False,
+            "simulation_only": False,
+            "mcp_approval_token": mcp_approval_token,
             "message": f"Action {action_id} authorized. Containment enforced, progressing to recovery verification.",
-            "already_approved": False
+            "already_approved": False,
         }
 
     async def _run_staged_post_approval_lifecycle(

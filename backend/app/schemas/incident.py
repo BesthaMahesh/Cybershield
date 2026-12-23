@@ -92,12 +92,23 @@ class ApprovalRecordResponse(BaseModel):
     timestamp: datetime
 
 class ApprovalActionRequest(BaseModel):
-    reason: Optional[str] = "Approved by authorized analyst"
+    model_config = ConfigDict(extra="forbid")
+
+    reason: Optional[str] = Field("Approved by authorized analyst", max_length=500)
     dry_run: bool = False
 
+
+class RejectActionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: Optional[str] = Field("Rejected by operator", max_length=500)
+
+
 class ApprovalRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     approved: bool = True
-    notes: Optional[str] = None
+    notes: Optional[str] = Field(None, max_length=500)
     dry_run: bool = False
 
 class AgentStepResponse(BaseModel):

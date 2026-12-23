@@ -101,7 +101,8 @@ class ApprovalRecord(Base):
     role = Column(String(100), nullable=False)
     reason = Column(Text, nullable=True)
     is_dry_run = Column(Boolean, default=False)
-    status = Column(String(50), default="APPROVED") # APPROVED, REJECTED
+    mode = Column(String(30), default="execute") # execute, dry_run, reject
+    status = Column(String(50), default="APPROVED") # APPROVED, REJECTED, DRY_RUN
     timestamp = Column(DateTime, default=datetime.utcnow)
 
 class ResponsePlan(Base):
