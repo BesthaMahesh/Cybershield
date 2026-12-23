@@ -1,0 +1,204 @@
+Run started:2026-12-23 03:32:05.143728+00:00
+
+Test results:
+>> Issue: [B106:hardcoded_password_funcarg] Possible hardcoded password: 'bearer'
+   Severity: Low   Confidence: Medium
+   CWE: CWE-259 (https://cwe.mitre.org/data/definitions/259.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b106_hardcoded_password_funcarg.html
+   Location: backend/app\api\v1\auth.py:151:11
+150	        access_token=access_token,
+151	        token_type="bearer",
+152	        user=UserResponse.model_validate(user),
+153	    )
+154	
+155	
+156	@router.get("/me", response_model=UserResponse)
+
+--------------------------------------------------
+>> Issue: [B110:try_except_pass] Try, Except, Pass detected.
+   Severity: Low   Confidence: High
+   CWE: CWE-703 (https://cwe.mitre.org/data/definitions/703.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b110_try_except_pass.html
+   Location: backend/app\core\database.py:25:8
+24	            cursor.execute("PRAGMA busy_timeout=30000")
+25	        except Exception:
+26	            pass
+27	        finally:
+
+--------------------------------------------------
+>> Issue: [B105:hardcoded_password_string] Possible hardcoded password: 'None'
+   Severity: Low   Confidence: Medium
+   CWE: CWE-259 (https://cwe.mitre.org/data/definitions/259.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b105_hardcoded_password_string.html
+   Location: backend/app\core\llm.py:204:16
+203	                "latency_ms": latency_ms,
+204	                "time_to_first_token_ms": None,
+205	                "cost_usd": cost_usd,
+206	                "retry_count": retry_count,
+207	                "prompt_hash": prompt_hash,
+208	                "request_id": request_id,
+209	            }
+210	
+211	        if time.time() < self._circuit_open_until:
+212	            return _finalize("", "heuristic", "fallback", self._last_error or "Circuit breaker open", "CircuitBreakerOpen", 0, 0, False, 0)
+213	
+214	        if not self.client or not self.api_key:
+215	            return _finalize("", "heuristic", "fallback", "No LLM API key configured", "MissingAPIKey", 0, 0, False, 0)
+216	
+217	        last_exc: Optional[Exception] = None
+218	        retries_used = 0
+219	        for attempt in range(self.max_retries + 1):
+220	            try:
+221	                raw = self._invoke_provider(sanitized_sys, sanitized_prompt, max_tokens, temperature)
+222	                self._consecutive_failures = 0
+223	                self._last_call_ok = True
+224	                content = raw.get("content", "") or ""
+
+--------------------------------------------------
+>> Issue: [B110:try_except_pass] Try, Except, Pass detected.
+   Severity: Low   Confidence: High
+   CWE: CWE-703 (https://cwe.mitre.org/data/definitions/703.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b110_try_except_pass.html
+   Location: backend/app\core\telemetry.py:19:4
+18	        tracer_provider.add_span_processor(BatchSpanProcessor(exporter))
+19	    except Exception:
+20	        pass
+21	
+
+--------------------------------------------------
+>> Issue: [B110:try_except_pass] Try, Except, Pass detected.
+   Severity: Low   Confidence: High
+   CWE: CWE-703 (https://cwe.mitre.org/data/definitions/703.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b110_try_except_pass.html
+   Location: backend/app\core\telemetry.py:24:0
+23	    trace.set_tracer_provider(tracer_provider)
+24	except Exception:
+25	    pass
+26	
+
+--------------------------------------------------
+>> Issue: [B110:try_except_pass] Try, Except, Pass detected.
+   Severity: Low   Confidence: High
+   CWE: CWE-703 (https://cwe.mitre.org/data/definitions/703.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b110_try_except_pass.html
+   Location: backend/app\core\telemetry.py:121:8
+120	            )
+121	        except Exception:
+122	            pass
+
+--------------------------------------------------
+>> Issue: [B404:blacklist] Consider possible security implications associated with the subprocess module.
+   Severity: Low   Confidence: High
+   CWE: CWE-78 (https://cwe.mitre.org/data/definitions/78.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_imports.html#b404-import-subprocess
+   Location: backend/app\evaluation\evaluator.py:5:0
+4	from pathlib import Path
+5	import subprocess
+6	import time
+
+--------------------------------------------------
+>> Issue: [B607:start_process_with_partial_path] Starting a process with a partial executable path
+   Severity: Low   Confidence: High
+   CWE: CWE-78 (https://cwe.mitre.org/data/definitions/78.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b607_start_process_with_partial_path.html
+   Location: backend/app\evaluation\evaluator.py:20:14
+19	    try:
+20	        out = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], stderr=subprocess.DEVNULL, text=True)
+21	        return out.strip()
+
+--------------------------------------------------
+>> Issue: [B603:subprocess_without_shell_equals_true] subprocess call - check for execution of untrusted input.
+   Severity: Low   Confidence: High
+   CWE: CWE-78 (https://cwe.mitre.org/data/definitions/78.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html
+   Location: backend/app\evaluation\evaluator.py:20:14
+19	    try:
+20	        out = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], stderr=subprocess.DEVNULL, text=True)
+21	        return out.strip()
+
+--------------------------------------------------
+>> Issue: [B105:hardcoded_password_string] Possible hardcoded password: '\beyJ[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}\b'
+   Severity: Low   Confidence: Medium
+   CWE: CWE-259 (https://cwe.mitre.org/data/definitions/259.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b105_hardcoded_password_string.html
+   Location: backend/app\governance\guardrails.py:22:4
+21	    "api_key": r"(?i)(?:bearer\s+[a-zA-Z0-9_\-\.]{24,}|sk-[a-zA-Z0-9_-]{20,}|gsk_[a-zA-Z0-9_-]{20,}|AKIA[0-9A-Z]{16})",
+22	    "jwt_token": r"\beyJ[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}\b",
+23	}
+24	
+25	
+26	class SecurityGuardrail:
+27	    @staticmethod
+28	    def hash_input(text: str) -> str:
+
+--------------------------------------------------
+>> Issue: [B104:hardcoded_bind_all_interfaces] Possible binding to all interfaces.
+   Severity: Medium   Confidence: Medium
+   CWE: CWE-605 (https://cwe.mitre.org/data/definitions/605.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b104_hardcoded_bind_all_interfaces.html
+   Location: backend/app\governance\guardrails.py:58:62
+57	        """
+58	        protected_targets = {"127.0.0.1", "localhost", "::1", "0.0.0.0", "gw.core.corp.local"}
+59	        cleaned = (target or "").strip().lower()
+
+--------------------------------------------------
+>> Issue: [B104:hardcoded_bind_all_interfaces] Possible binding to all interfaces.
+   Severity: Medium   Confidence: Medium
+   CWE: CWE-605 (https://cwe.mitre.org/data/definitions/605.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b104_hardcoded_bind_all_interfaces.html
+   Location: backend/app\mcp\server.py:217:45
+216	        elif tool_name == "block_ip_address":
+217	            ip = arguments.get("ip_address", "0.0.0.0")
+218	            result_payload = {
+
+--------------------------------------------------
+>> Issue: [B110:try_except_pass] Try, Except, Pass detected.
+   Severity: Low   Confidence: High
+   CWE: CWE-703 (https://cwe.mitre.org/data/definitions/703.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b110_try_except_pass.html
+   Location: backend/app\orchestration\orchestrator.py:129:12
+128	                await callback(event_type, data)
+129	            except Exception:
+130	                pass
+131	        for q in list(self._subscribers.get(incident_id, [])):
+
+--------------------------------------------------
+>> Issue: [B110:try_except_pass] Try, Except, Pass detected.
+   Severity: Low   Confidence: High
+   CWE: CWE-703 (https://cwe.mitre.org/data/definitions/703.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b110_try_except_pass.html
+   Location: backend/app\orchestration\orchestrator.py:134:12
+133	                await q.put((event_type, data))
+134	            except Exception:
+135	                pass
+136	
+
+--------------------------------------------------
+>> Issue: [B104:hardcoded_bind_all_interfaces] Possible binding to all interfaces.
+   Severity: Medium   Confidence: Medium
+   CWE: CWE-605 (https://cwe.mitre.org/data/definitions/605.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b104_hardcoded_bind_all_interfaces.html
+   Location: backend/app\orchestration\orchestrator.py:1023:42
+1022	                        action_type="block_ip",
+1023	                        target=ind_val or "0.0.0.0",
+1024	                        title=f"Block perimeter egress to {ind_val}",
+
+--------------------------------------------------
+
+Code scanned:
+	Total lines of code: 7744
+	Total lines skipped (#nosec): 0
+	Total potential issues skipped due to specifically being disabled (e.g., #nosec BXXX): 0
+
+Run metrics:
+	Total issues (by severity):
+		Undefined: 0
+		Low: 12
+		Medium: 3
+		High: 0
+	Total issues (by confidence):
+		Undefined: 0
+		Low: 0
+		Medium: 6
+		High: 9
+Files skipped (0):

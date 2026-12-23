@@ -87,18 +87,17 @@ flowchart TD
 - **7 Autonomous Agents**:
   1. **Threat Detection Agent**: Enriches raw alerts against threat intelligence feeds, evaluates IOC reputations, and initiates `INC-YYYY-NNN` investigations.
   2. **Investigation Agent**: Queries timeline telemetry, determines blast radius, and maps observed adversary techniques to MITRE ATT&CK.
-  3. **Risk Assessment Agent**: Calculates an objective 0-100 risk score and derives definitive severity levels (`Low` 0-39, `Medium` 40-59, `High` 60-79, `Critical` 80-100).
-  4. **Response & Containment Agent**: Generates tailored containment actions strictly derived from indicator type (e.g. revoking sessions for user accounts, quarantining phishing emails, blocking IPs on firewalls).
-  5. **Recovery & Verification Agent**: Executes post-containment verification checks before declaring containment complete.
-  6. **Reporting & Compliance Agent**: Synthesizes audit dossiers mapped to NIST CSF v2 and ISO 27001 standards.
-  7. **MCP Tool Agent**: Handles standardized Model Context Protocol execution with dry-run verification.
+  3. **Risk Assessment Agent**: Deterministically computes the 4-factor 0–100 risk score (`asset_criticality + user_privilege + threat_intel + blast_radius`) from stored database records (`Low` 0-39, `Medium` 40-59, `High` 60-79, `Critical` 80-100); the LLM supplies rationale text when configured.
+  4. **Response & Containment Agent**: Proposes containment actions filtered against a strict per-indicator server-side allowlist.
+  5. **Recovery & Verification Agent**: Verifies post-containment state against stateful simulated adapters (`Simulated adapter`); failed checks keep the incident in `Recovering` and emit an alert.
+  6. **Reporting & Compliance Agent**: Compiles grounded dossiers linked to database `IncidentEvent` timeline records (`Simulated adapter` and `Heuristic fallback` tagged transparently where applicable).
+  7. **MCP Tool Agent**: Enforces signed, single-use (`jti`), parameter-bound approval tokens for simulated high-impact tools.
 
 ---
 
 ### Layer 3: RAG & Knowledge Retrieval Layer
-- **Vector Knowledge Base**: Indexes enterprise Standard Operating Procedures (SOPs), IR runbooks, NIST SP 800-61 Rev 2 guidelines, and compliance controls.
-- **Context Freshness Scoring (CFS)**: Evaluates document validity dates, deprecation tags, and dynamic decay parameters to ensure outdated runbooks are never applied.
-- **Uncertainty Warning Filter**: Injects confidence qualifications when knowledge freshness drops below defined thresholds.
+- **RAG Knowledge Base**: Indexes enterprise SOPs, IR runbooks, and compliance guidance in SQLite/PostgreSQL and retrieves relevant chunks via in-memory keyword similarity combined with metadata freshness decay (`Context Freshness Engine`).
+- **Prompt Sanitization**: Retrieved document excerpts pass through `SecurityGuardrail.inspect_untrusted_input` and `mask_sensitive_pii` prior to entering chat/LLM prompts.
 
 ---
 
@@ -147,8 +146,8 @@ flowchart TD
 ---
 
 ### Layer 8: Observability & Telemetry Layer
-- **Distributed Tracing**: OpenTelemetry trace spans capturing agent reasoning duration, tool execution latency, and error states.
-- **Cost & Token Telemetry**: Real-time aggregation of input/output token usage, prompt costs, and inference latencies across LLM backends (Groq Qwen/Llama3, Gemini, OpenAI).
+- **Distributed Tracing & Telemetry**: Every HTTP request, agent step, and LLM invocation (`llm_service.call`) emits OpenTelemetry GenAI spans (`gen_ai.system`, `gen_ai.request.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`) and logs to the `llm_calls` table, with optional OTLP (`OTEL_EXPORTER_OTLP_ENDPOINT`) and Langfuse export.
+- **Real Host & API Metrics**: Memory/CPU load (`psutil`), rolling request latency percentiles (`p50`/`p95`/`p99`), and exact token/cost aggregations are served dynamically from DB records (returning explicit `No data yet` empty state when empty).
 
 ---
 

@@ -157,7 +157,7 @@ async def test_mcp_tool_execution():
 @pytest.mark.anyio
 async def test_model_evaluation_state():
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        login_res = await ac.post("/api/v1/auth/login", json={"username": "soc_analyst", "password": _test_pwd()})
+        login_res = await ac.post("/api/v1/auth/login", json={"username": "ciso_admin", "password": _test_pwd()})
         token = login_res.json()["access_token"]
         headers = {"Authorization": f"Bearer {token}"}
 

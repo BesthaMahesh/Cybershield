@@ -63,7 +63,7 @@ Detailed architectural specifications are documented in [docs/ARCHITECTURE.md](d
 
 ### Option A: Docker Compose (All-in-One)
 ```bash
-# 1. Clone, copy environment configuration, and set SEED_USER_PASSWORD in .env
+# 1. Configure secrets and seed passwords in .env (JWT_SECRET, MCP_TOKEN_SECRET, POSTGRES_PASSWORD, SEED_USER_PASSWORD)
 cp .env.example .env
 
 # 2. Build and launch all services (PostgreSQL, Redis, Backend, Frontend)
@@ -72,7 +72,7 @@ docker compose up -d
 # 3. Seed dataset and RBAC user accounts (reads passwords from .env)
 docker compose exec backend python scripts/seed_demo.py
 ```
-Access the SOC Console at **http://localhost:5173** (or standard HTTP at **http://localhost**).
+Access the SOC Console at **http://localhost:5173** (dev) or **http://localhost** (Docker nginx).
 
 ---
 
@@ -172,26 +172,25 @@ Click **+ New Investigation** in the top navigation bar to create test incidents
 
 ## 🧪 Automated Testing & Verification
 
-CyberShield includes both Playwright end-to-end browser automation tests and Pytest backend unit tests.
+CyberShield includes backend unit/security/observability/contract tests (`pytest`) and Playwright browser end-to-end tests. See [SECURITY.md](SECURITY.md) and [docs/RBAC.md](docs/RBAC.md) for the security model and permission matrix.
 
-### 1. Pytest Unit & Integration Tests (13/13 Passing)
+### 1. Pytest Security, Observability, Contract & Unit Suites
 ```bash
-python -m pytest backend/tests/ -v
+python -m pytest tests/security/ tests/observability/ backend/tests/ -q
 ```
-**Test Coverage Includes:**
-- Severity computation derived from numerical risk score (0-39 Low, 40-59 Med, 60-79 High, 80-100 Critical)
-- Proposed containment action generation tailored to indicator type
-- MITRE ATT&CK mapping (`T1078`, `T1566`, `T1071`, `T1486`)
-- Duplicate incident prevention and duplicate alert rejection
-- Containment approval idempotency & single audit entry writing
-- AI Security Copilot tool executions (`get_incident`, `lookup_ioc`, `search_knowledge_base`, `draft_containment_plan`) and deactivated user RBAC rejection (403)
+**Verified Coverage Includes:**
+- Authentication, JWT issuer/alg enforcement, disabled-user revocation, self-promotion & last-admin guards
+- Server-side Approval Gate checks, end-to-end `dry_run` simulation isolation, signed single-use MCP tokens (`MCP_TOKEN_SECRET`)
+- Prompt-injection, PII masking, and protected target guardrails (`guardrail_events`)
+- Default-deny RBAC matrix across routes and blast-radius tiers
+- Real agent pipeline mode tracking (`llm` vs `heuristic`), deterministic risk matrix, stateful simulated adapter recovery verification
+- OpenTelemetry GenAI spans, `llm_calls` token/cost logging, real `psutil`/rolling observability metrics, 64-case evaluation harness (`backend/eval/dataset.jsonl`), and OpenAPI frontend/backend contract verification
 
-### 2. Playwright Real-Browser End-to-End Suite (5/5 Passing)
+### 2. Playwright Real-Browser End-to-End Suite
 ```bash
-cd frontend
-npx playwright test
+python scripts/run_e2e_isolated.py
 ```
-All browser automation screenshots are automatically captured and saved in `tests/screenshots/`.
+Browser automation screenshots are saved in `tests/screenshots/`.
 
 ---
 
@@ -229,11 +228,12 @@ CyberShield/
 
 ## ⚠️ Limitations & Future Roadmap
 
-### Platform Limitations
-1. **Simulated Telemetry & Synthetic Ingestion**: Telemetry logs and alerts are synthesized from authentic enterprise attack patterns (MITRE ATT&CK, NIST CSF) to ensure reproducible and zero-dependency evaluation without requiring active production sensor feeds.
-2. **Mocked Enterprise Integrations**: Connectors for Okta IdP, Proofpoint Email Security, Palo Alto Firewalls, and CrowdStrike Falcon use dry-run and simulated response adapters. They faithfully model latency, token exchange, and rollback logic without altering production enterprise infrastructure.
-3. **Heuristic Chat Mode**: When no cloud LLM API key (`LLM_API_KEY`) is configured, the AI Copilot operates in a local deterministic heuristic mode. This mode safely evaluates tools (`get_incident`, `lookup_ioc`, `search_knowledge_base`, `draft_containment_plan`) and displays a prominent **"Local mode (no LLM key)"** badge in the chat header.
-4. **Local Single-File Persistence**: By default, local execution uses asynchronous SQLite (`cybershield.db`) for immediate zero-config startup. Production container deployments automatically transition to PostgreSQL 16 via Docker Compose.
+### Honest Component Attribution (LLM vs. Deterministic vs. Simulated)
+1. **Simulated Telemetry & Containment Adapters**: Enterprise sensors and response integrations (`SecuritySystemAdapters`, MCP containment actions) operate against in-memory stateful adapters explicitly tagged `Simulated adapter` rather than live customer Okta, CrowdStrike, Proofpoint, or firewall infrastructure.
+2. **Deterministic Enforcement Layers**: 4-factor risk score summation, per-indicator containment allowlists, incident state-machine transitions, RBAC route/blast-radius authorization (`docs/RBAC.md`), guardrail pattern/target blocking, and single-use MCP token cryptographic validation are strictly deterministic server-side code.
+3. **LLM Inference & Heuristic Fallback**: Detection, Investigation evidence summarization, Risk rationale, Response candidate suggestions, Reporting narrative, and SOC Chat invoke the configured provider via `llm_service.call()` with Pydantic validation, timeouts, retries, and circuit breaker. When no `LLM_API_KEY` is configured or an upstream call fails, steps explicitly record and render `"Heuristic fallback"` / `"Degraded - fallback mode"` / `"Local mode (no LLM key)"` with captured errors.
+4. **RAG Retrieval Architecture**: Knowledge base retrieval currently uses keyword matching combined with metadata freshness decay (`ContextFreshnessEngine`) over SQLite/PostgreSQL tables rather than external FAISS or BGE reranking infrastructure.
+5. **Local vs. Production Persistence**: Local dev uses async SQLite (`cybershield.db`); Docker Compose and Render deployments use PostgreSQL (`ENV=production`, `/docs` disabled, strict `CORS_ORIGINS` and `FRONTEND_URL`).
 
 ### Future Roadmap
 1. **Live Production Connectors via MCP**: Expose production SIEM (Splunk HEC, Microsoft Sentinel) and EDR (CrowdStrike Falcon, Microsoft Defender) APIs using standardized Model Context Protocol tools.

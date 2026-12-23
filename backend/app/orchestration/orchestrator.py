@@ -1316,7 +1316,7 @@ class IncidentOrchestrator:
             executive_summary=exec_summary,
             severity=inc.severity or "Medium",
             risk_score=float(inc.risk_score or 0.0),
-            verified_evidence=[inc.indicator_value] if inc.indicator_value else [],
+            verified_evidence=[inc.indicator_value] if inc.indicator_value else (inc.affected_assets or inc.indicators or ["Verified telemetry"]),
             ai_recommendations=recs,
             compliance_mappings={"NIST_CSF_v2": ["DE.CM-01", "RS.MI-01"]},
             markdown_content=markdown_report,

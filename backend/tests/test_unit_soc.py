@@ -142,29 +142,27 @@ async def test_approval_idempotency_and_audit():
         appr1_res = await ac.post(
             f"/api/v1/incidents/{inc_id}/actions/{action_id}/approve",
             headers=headers,
-            json={"approved": True, "reason": "First human authorization"}
+            json={"dry_run": False, "reason": "First human authorization"}
         )
         assert appr1_res.status_code == 200
         appr1 = appr1_res.json()
         assert appr1["status"] in ["Contained", "Recovering", "Resolved"]
 
-        # Second approval: Must be idempotent without throwing an error
+        # Second approval: rejected with 409 Conflict cleanly without duplicate audit entry (Phase 1 Item 4)
         appr2_res = await ac.post(
             f"/api/v1/incidents/{inc_id}/actions/{action_id}/approve",
             headers=headers,
-            json={"approved": True, "reason": "Duplicate click should be safe"}
+            json={"dry_run": False, "reason": "Duplicate click should be rejected cleanly"}
         )
-        assert appr2_res.status_code == 200
-        appr2 = appr2_res.json()
-        assert appr2.get("already_approved") is True
+        assert appr2_res.status_code == 409
 
-        # Verify only ONE ApprovalRecord was written for this action
+        # Verify only ONE ACTION_APPROVED audit log entry exists
         audit_res = await ac.get("/api/v1/governance/audit-events", headers=headers)
         assert audit_res.status_code == 200
         audits = audit_res.json()
         approved_audits = [a for a in audits if (a.get("resource") == action_id or inc_id in (a.get("action") or "")) and a.get("event_type") == "ACTION_APPROVED"]
         assert len(approved_audits) == 1, "There must be exactly one ACTION_APPROVED audit log entry"
-        assert "Elena Rostova" in approved_audits[0]["actor"] or "security_manager" in approved_audits[0]["actor"]
+        assert "security_manager" in approved_audits[0]["actor"] or "Elena Rostova" in approved_audits[0]["actor"]
 
 # 5. Async Test: RBAC Enforcement
 @pytest.mark.anyio

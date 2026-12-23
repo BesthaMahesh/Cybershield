@@ -93,10 +93,12 @@ async def test_complete_end_to_end_scenario():
         assert note_res.status_code == 200
         assert note_res.json()["incident_id"] == escalated_inc
 
-        # Step 5: Human Gatekeeper Approval (Requirement 7)
+        # Step 5: Human Gatekeeper Approval (requires security_manager or ciso_admin)
+        mgr_login = await ac.post("/api/v1/auth/login", json={"username": "security_manager", "password": os.environ["SEED_USER_PASSWORD"]})
+        mgr_headers = {"Authorization": f"Bearer {mgr_login.json()['access_token']}"}
         approve_res = await ac.post(
             f"/api/v1/agents/workflows/{workflow_id}/approve",
-            headers=headers,
+            headers=mgr_headers,
             json={"approved": True, "analyst_comments": "Containment authorized for patient zero WKSTN-FIN-042."}
         )
         assert approve_res.status_code == 200

@@ -32,7 +32,7 @@ This script is designed for live presentations, executive briefings, and automat
 ---
 
 ### Step 2: Trigger Investigation (00:45 – 01:30)
-1. On the **Incident Command Center** dashboard, observe the dynamic KPI cards (`Open Incidents`, `MTTD: 4.2m`, `MTTR: 18.5m`, `Human-in-the-Loop: 100%`).
+1. On the **Incident Command Center** dashboard, observe the live database-backed KPI cards (`Open Incidents`, `Contained`, `Resolved`, and computed MTTD/MTTR metrics).
 2. Click **+ New Investigation** in the top navigation bar.
 3. Fill the investigation modal:
    - **Incident Title**: `Impossible Travel Anomaly detected for admin.ravi`

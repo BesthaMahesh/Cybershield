@@ -50,21 +50,17 @@ flowchart LR
 
 ## 3. Risk Assessment Agent (`risk_assessment_agent`)
 
-- **Role**: Computes an objective risk score on a normalized 0-100 scale based on asset criticality, indicator confidence, and threat velocity, deriving unambiguous severity levels.
-- **Inputs**:
-  - Incident blast radius, IOC threat actor reputation, MITRE severity weights.
+- **Role**: Deterministically computes an objective 0–100 risk score from stored database data (`asset_criticality + user_privilege + threat_intel + blast_radius`, each weighted 0–25; defaulting to low baseline when inputs are `Unknown`). The LLM generates explanation rationale text only.
+- **Inputs**: Stored `Incident`, `ThreatIntelRecord`, and related `SecurityEvent` counts.
 - **Formulas & Ranges**:
-  - **Risk Score**: 0 to 100 (never fractional or out of 10).
+  - **Risk Score**: Deterministic sum 0 to 100.
   - **Derived Severity Levels**:
     - `0 - 39`: **Low**
     - `40 - 59`: **Medium**
     - `60 - 79`: **High**
     - `80 - 100`: **Critical**
-  - *No "Auto-calculate" label is ever displayed or stored.*
 - **Outputs**:
-  - Final numerical `risk_score` (0-100).
-  - Derived `severity` string (`Low`, `Medium`, `High`, `Critical`).
-  - Stage advance to `Response`.
+  - Numerical `risk_score`, `risk_breakdown`, `risk_explanation`, derived `severity`, and `mode` (`llm` | `heuristic`).
 
 ---
 

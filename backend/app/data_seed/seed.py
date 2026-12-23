@@ -531,6 +531,19 @@ async def seed_data(force: bool = False):
         ]
         session.add_all(steps)
 
+        seeded_runs = [
+            AgentRun(
+                run_id=f"RUN-{inc_id}-1",
+                incident_id=inc_id,
+                status="WAITING_APPROVAL",
+                current_stage="Approval Gate",
+                started_at=now - timedelta(minutes=45),
+                triggered_by="system_seed",
+            )
+            for inc_id in ["INC-2026-001", "INC-2026-002", "INC-2026-003"]
+        ]
+        session.add_all(seeded_runs)
+
         # 5. Telemetry Events & Threat Alerts
         telemetry_events = [
             SecurityEvent(

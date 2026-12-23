@@ -137,13 +137,13 @@ test.describe.serial('CyberShield Enterprise SOC E2E Verification', () => {
     // Click "Run Agent Pipeline"
     await runPipelineBtn1.click();
 
-    // 2. Verify Detection agent running
-    await expect(page.locator('text=/Agents are investigating\.\.\. Stage 1 of 7/i').first()).toBeVisible({ timeout: 10000 });
-    // CAPTURE SCREENSHOT 2: 02_detection_running.png
-    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '02_detection_running.png'), fullPage: true });
-
-    // Wait for agent pipeline to advance to Awaiting Approval
+    // Wait for agent pipeline to advance to Awaiting Approval (runs real fast without fake sleeps)
     await expect(page.locator('text=Awaiting Approval').first()).toBeVisible({ timeout: 35000 });
+    // Assert Heuristic fallback badge is shown when running without live LLM API key
+    const heuristicBadge = page.locator('text=Heuristic fallback').first();
+    await expect(heuristicBadge).toBeVisible({ timeout: 10000 });
+    await heuristicBadge.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'phase8_03_heuristic_fallback.png'), fullPage: true });
     // Button is disabled with pause text
     await expect(page.locator('button:has-text("Pipeline paused at Approval Gate")').first()).toBeVisible({ timeout: 10000 });
 
@@ -254,8 +254,8 @@ test.describe.serial('CyberShield Enterprise SOC E2E Verification', () => {
     // Assert Stepper transitions: Awaiting Approval -> Contained -> Recovering -> Resolved
     // Card 5: Recovery Agent Post-Containment Verification Checks appears
     await expect(page.locator('text=Post-Containment Verification Checks').first()).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('text=/Active user session invalidation/i').first()).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('text=/Zero unauthorized logins.*15/i').first()).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('text=/session revocation state/i').first()).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('text=/Zero active anomalous sessions/i').first()).toBeVisible({ timeout: 15000 });
 
     // Wait until status reaches Resolved
     await expect(page.locator('span:has-text("Resolved")').first()).toBeVisible({ timeout: 35000 });
@@ -270,16 +270,59 @@ test.describe.serial('CyberShield Enterprise SOC E2E Verification', () => {
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '04_resolved_with_recovery.png'), fullPage: true });
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '08_recovery_checks_resolved.png'), fullPage: true });
 
+    // Dry-run simulation on Incident 2 (phishing) -> stays Pending & displays "Simulation only"
+    const inc2Id = createdIncidentIds[1];
+    if (inc2Id) {
+      await page.goto(`/incidents/${inc2Id}`);
+      await page.waitForLoadState('domcontentloaded');
+      const dryRunToggle = page.locator('label:has-text("Dry-Run Mode") input[type="checkbox"]').first();
+      await dryRunToggle.check();
+      const simBtn = page.locator('button:has-text("Simulate (Dry-Run)")').first();
+      await expect(simBtn).toBeVisible({ timeout: 5000 });
+      await simBtn.click();
+      await expect(page.locator('text=Simulation only').first()).toBeVisible({ timeout: 10000 });
+      await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'phase8_05_dry_run_simulation.png'), fullPage: true });
+    }
+
+    // Wrong-role 403 UI proof on Incident 3 (C2 host isolation) as incident_responder
+    const inc3Id = createdIncidentIds[2];
+    if (inc3Id) {
+      await page.goto(`/incidents/${inc3Id}`);
+      await page.waitForLoadState('domcontentloaded');
+      const authGateMsg = page.locator('text=/Requires Security Manager or CISO authorization/i').first();
+      await expect(authGateMsg).toBeVisible({ timeout: 10000 });
+      await authGateMsg.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'phase8_04_403_wrong_role_approval.png'), fullPage: true });
+    }
+
+    // Sign in as ciso_admin for Audit Log, Observability, and Evaluation Run screenshots
+    await loginUser(page, 'ciso_admin');
+
     // Verify Audit Log has approval entry with session user
     await page.goto('/admin');
     await page.waitForLoadState('domcontentloaded');
     await expect(page.locator('td:has-text("ACTION_APPROVED")').first()).toBeVisible({ timeout: 10000 });
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '09_admin_audit_log.png'), fullPage: true });
 
-    // Verify Observability traces
+    // Verify Observability with real traces & metrics
     await page.goto('/observability');
     await page.waitForLoadState('domcontentloaded');
+    await expect(page.locator('text=Loading telemetry...')).toHaveCount(0, { timeout: 15000 });
+    await expect(page.locator('text=OPERATIONAL').first()).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('text=Recorded Agent Execution Traces').first()).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('h4:has-text("Pipeline Trace:")').first()).toBeVisible({ timeout: 15000 });
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '10_observability_traces.png'), fullPage: true });
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'phase8_01_observability_real_data.png'), fullPage: true });
+
+    // Run real Evaluation benchmark and capture screenshot
+    await page.goto('/evaluation');
+    await page.waitForLoadState('domcontentloaded');
+    const runEvalBtn = page.locator('button:has-text("Run Benchmark Evaluation")').first();
+    await expect(runEvalBtn).toBeVisible({ timeout: 10000 });
+    await runEvalBtn.click();
+    await expect(page.locator('text=Severity Accuracy').first()).toBeVisible({ timeout: 25000 });
+    await expect(page.locator('text=Not evaluated')).toHaveCount(0, { timeout: 25000 });
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'phase8_02_evaluation_run.png'), fullPage: true });
 
     // Verify Approvals page
     await page.goto('/approvals');

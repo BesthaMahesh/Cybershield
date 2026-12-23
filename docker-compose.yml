@@ -6,9 +6,9 @@ services:
     container_name: cybershield-db
     restart: always
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgrespassword
-      POSTGRES_DB: cybershield
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-cybershield}
     ports:
       - "5432:5432"
     volumes:
@@ -35,10 +35,16 @@ services:
     container_name: cybershield-backend
     restart: always
     environment:
+      - ENV=production
       - ENVIRONMENT=production
-      - DATABASE_URL=postgresql+asyncpg://postgres:postgrespassword@db:5432/cybershield
+      - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-cybershield}
       - REDIS_URL=redis://redis:6379/0
-      - SECRET_KEY=cybershield-super-secret-production-key-32chars
+      - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in .env}
+      - MCP_TOKEN_SECRET=${MCP_TOKEN_SECRET:?Set MCP_TOKEN_SECRET in .env}
+      - FRONTEND_URL=${FRONTEND_URL:-http://localhost:5173}
+      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:5173}
+      - LLM_PROVIDER=${LLM_PROVIDER:-groq}
+      - LLM_API_KEY=${LLM_API_KEY:-}
     ports:
       - "8000:8000"
     depends_on:
@@ -54,11 +60,10 @@ services:
     container_name: cybershield-frontend
     restart: always
     ports:
-      - "3000:80"
+      - "80:80"
     depends_on:
       - backend
 
 volumes:
   postgres_data:
   redis_data:
-

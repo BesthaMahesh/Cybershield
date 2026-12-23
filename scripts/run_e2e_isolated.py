@@ -14,10 +14,16 @@ sys.path.insert(0, str(ROOT_DIR))
 TEST_DB_NAME = "test_e2e_cybershield.db"
 TEST_DB_FILE = ROOT_DIR / TEST_DB_NAME
 
-async def seed_test_database(seed_password: str):
+async def seed_test_database(seed_password: str, jwt_secret: str, mcp_secret: str):
     os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{TEST_DB_FILE.as_posix()}"
     os.environ["ENVIRONMENT"] = "testing"
+    os.environ["JWT_SECRET"] = jwt_secret
+    os.environ["SECRET_KEY"] = jwt_secret
+    os.environ["MCP_TOKEN_SECRET"] = mcp_secret
     os.environ["SEED_USER_PASSWORD"] = seed_password
+    # Isolate Playwright heuristic fallback / deterministic mode cleanly unless LLM_API_KEY explicitly provided
+    os.environ.pop("GROQ_API_KEY", None)
+    os.environ.pop("LLM_API_KEY", None)
     from backend.app.data_seed.seed import seed_data
     from backend.app.core.database import engine, Base
 
@@ -61,7 +67,9 @@ def main():
     # 1. Prepare isolated test database with ephemeral/env test credentials
     e2e_username = os.environ.get("E2E_USERNAME", "incident_responder")
     e2e_password = os.environ.get("E2E_PASSWORD") or os.environ.get("SEED_USER_PASSWORD") or f"E2eTest-{secrets.token_urlsafe(16)}"
-    asyncio.run(seed_test_database(e2e_password))
+    jwt_secret = os.environ.get("JWT_SECRET") or f"e2e-jwt-secret-{secrets.token_hex(24)}"
+    mcp_secret = os.environ.get("MCP_TOKEN_SECRET") or f"e2e-mcp-secret-{secrets.token_hex(24)}"
+    asyncio.run(seed_test_database(e2e_password, jwt_secret, mcp_secret))
 
     backend_proc = None
     frontend_proc = None
@@ -69,11 +77,17 @@ def main():
     frontend_log = None
 
     try:
-        # 2. Start test backend on port 8005
+        # 2. Start test backend on port 8005 (heuristic mode unless E2E_USE_LIVE_LLM=1)
         backend_env = os.environ.copy()
         backend_env["DATABASE_URL"] = f"sqlite+aiosqlite:///{TEST_DB_FILE.as_posix()}"
         backend_env["ENVIRONMENT"] = "testing"
+        backend_env["JWT_SECRET"] = jwt_secret
+        backend_env["SECRET_KEY"] = jwt_secret
+        backend_env["MCP_TOKEN_SECRET"] = mcp_secret
         backend_env["SEED_USER_PASSWORD"] = e2e_password
+        if not os.environ.get("E2E_USE_LIVE_LLM"):
+            backend_env["LLM_API_KEY"] = ""
+            backend_env["GROQ_API_KEY"] = ""
 
         backend_log = open(ROOT_DIR / "test_e2e_backend.log", "w", encoding="utf-8")
         frontend_log = open(ROOT_DIR / "test_e2e_frontend.log", "w", encoding="utf-8")

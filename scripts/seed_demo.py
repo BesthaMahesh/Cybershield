@@ -1,16 +1,19 @@
 import asyncio
 import sys
 from pathlib import Path
+from dotenv import load_dotenv
 
-# Add project root to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
+load_dotenv()
 
 from backend.app.data_seed.seed import seed_data
+
 
 async def main():
     print("[CyberShield] Starting database seed...")
     await seed_data(force=True)
     print("[CyberShield] Successfully seeded incidents, telemetry events, users, and audit logs.")
+
 
 if __name__ == "__main__":
     try:

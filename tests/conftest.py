@@ -7,6 +7,8 @@ import pytest
 TEST_DB_PATH = Path("./test_remediation.db").resolve()
 os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{TEST_DB_PATH.as_posix()}"
 os.environ["ENVIRONMENT"] = "testing"
+os.environ["LLM_API_KEY"] = ""
+os.environ["GROQ_API_KEY"] = ""
 os.environ.setdefault("JWT_SECRET", "test-remediation-jwt-secret-key-min-32-chars-99999")
 os.environ.setdefault("SECRET_KEY", os.environ["JWT_SECRET"])
 os.environ.setdefault("MCP_TOKEN_SECRET", "test-remediation-mcp-secret-key-min-32-chars-88888")

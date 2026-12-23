@@ -78,10 +78,16 @@ async def test_p5_empty_metrics_when_db_empty():
 
 @pytest.mark.anyio
 async def test_p5_evaluation_uses_real_dataset_and_reacts_to_logic_break(monkeypatch):
+    from backend.app.models.audit import EvaluationRun
+
     dataset_path = Path("backend/eval/dataset.jsonl")
     assert dataset_path.exists(), "backend/eval/dataset.jsonl is missing!"
     lines = [ln for ln in dataset_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
     assert len(lines) >= 60, f"Expected >= 60 rows in dataset.jsonl, found {len(lines)}"
+
+    async with AsyncSessionLocal() as db:
+        await db.execute(EvaluationRun.__table__.delete())
+        await db.commit()
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         tok = await _login(ac, "ciso_admin")
