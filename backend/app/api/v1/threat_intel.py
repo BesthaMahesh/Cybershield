@@ -92,11 +92,22 @@ async def lookup_indicator(
     info = KNOWN_IOC_DB.get(ioc)
     
     if not info:
-        # Dynamic threat intelligence synthesis via Groq or deterministic heuristics
-        threat_profile = llm_service.generate_json(
+        # Dynamic threat intelligence synthesis recorded via unified acall()
+        llm_res = await llm_service.acall(
+            db=db,
+            purpose="threat_intel_lookup",
             prompt=f"Analyze cybersecurity indicator '{ioc}' of type '{ioc_type}'. Return JSON with: reputation (CLEAN, SUSPICIOUS, MALICIOUS), confidence_score (0-100), threat_actor, malware_family, mitre_techniques (list), asn, country, details (object with notes).",
-            system_prompt="You are a Threat Intelligence Analyst Engine. Return valid JSON only."
+            system_prompt="You are a Threat Intelligence Analyst Engine. Return valid JSON only.",
+            user_id=current_user.id,
         )
+        threat_profile = None
+        if llm_res.get("mode") == "llm" and llm_res.get("content"):
+            try:
+                import json as _json
+                cleaned = llm_res["content"].strip().strip("`").replace("json\n", "", 1)
+                threat_profile = _json.loads(cleaned)
+            except Exception:
+                threat_profile = None
         
         if threat_profile and "reputation" in threat_profile:
             info = threat_profile

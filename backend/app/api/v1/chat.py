@@ -35,7 +35,7 @@ class ChatMessage(BaseModel):
 class ChatResponse(BaseModel):
     reply: str
     intent: str
-    confidence: float
+    confidence: Optional[float] = None
     tools_used: List[Dict[str, Any]]
     citations: List[Dict[str, Any]]
     suggested_actions: List[Dict[str, str]]
@@ -329,7 +329,16 @@ async def chat_with_assistant(
     )
     user_prompt = f"User asks: '{user_query}'.\nCurrent Incident: {inc_id}.\nTool {tool_name} returned: {tool_json}"
 
-    llm_reply = llm_service.generate(prompt=user_prompt, system_prompt=system_prompt, max_tokens=650)
+    llm_res = await llm_service.acall(
+        db=db,
+        purpose="chat_assistant",
+        prompt=user_prompt,
+        system_prompt=system_prompt,
+        max_tokens=650,
+        incident_id=inc_id,
+        user_id=current_user.id,
+    )
+    llm_reply = llm_res.get("content", "") if llm_res.get("mode") == "llm" else ""
     if not llm_reply:
         # Fallback response (deterministic when no LLM key configured)
         fallback_notice = "\n\n*(Notice: Operating in deterministic local heuristic mode. Configure GROQ_API_KEY in .env for dynamic cloud inference)*"
@@ -444,15 +453,19 @@ async def chat_with_assistant(
     db.add(chat_entry)
     await db.commit()
 
+    real_confidence: Optional[float] = None
+    if tool_name == "search_knowledge_base" and isinstance(tool_result.get("freshness"), (int, float)):
+        real_confidence = round(float(tool_result["freshness"]), 2)
+
     return ChatResponse(
         reply=llm_reply,
         intent=tool_name,
-        confidence=0.96,
+        confidence=real_confidence,
         tools_used=tools_used,
         citations=citations,
         suggested_actions=suggested_actions,
         timestamp=datetime.utcnow(),
-        llm_mode="live" if llm_service.is_available() else "heuristic",
+        llm_mode="live" if llm_res.get("mode") == "llm" else "degraded",
         provider=llm_service.provider
     )
 

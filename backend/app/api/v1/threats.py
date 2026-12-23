@@ -233,11 +233,16 @@ async def ingest_security_events(
                 inc_count = len(inc_count_res.scalars().all()) + 1
                 escalated_inc_id = f"INC-2026-{str(inc_count).zfill(3)}"
                 
-                # Dynamic Groq synthesis if enabled
-                groq_summary = llm_service.generate(
+                # Dynamic LLM synthesis recorded via unified acall()
+                llm_res = await llm_service.acall(
+                    db=db,
+                    purpose="threat_ingest",
                     prompt=f"A critical security event was detected: {norm['event_type']} on {norm['affected_asset']}. Summarize the attack chain in 2 concise sentences.",
-                    system_prompt="You are CyberShield AI Incident Ingestion Engine."
+                    system_prompt="You are CyberShield AI Incident Ingestion Engine.",
+                    incident_id=escalated_inc_id,
+                    user_id=current_user.id,
                 )
+                groq_summary = llm_res.get("content", "") if llm_res.get("mode") == "llm" else ""
                 
                 ai_finding = groq_summary or f"Automated correlation triggered on {norm['event_type']} affecting {norm['affected_asset']}. Immediate host scoping initiated."
 

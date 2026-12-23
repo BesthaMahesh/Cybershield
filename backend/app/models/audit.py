@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import Column, Integer, String, Text, DateTime, JSON, Boolean
+from sqlalchemy import Column, Integer, String, Text, DateTime, JSON, Boolean, Float
 from backend.app.core.database import Base
 
 
@@ -69,3 +69,29 @@ class ChatConversation(Base):
     tools_used = Column(JSON, default=list)
     citations = Column(JSON, default=list)
     timestamp = Column(DateTime, default=datetime.utcnow, index=True)
+
+
+class LLMCall(Base):
+    __tablename__ = "llm_calls"
+
+    id = Column(Integer, primary_key=True, index=True)
+    timestamp = Column(DateTime, default=datetime.utcnow, index=True)
+    provider = Column(String(50), nullable=False, index=True)
+    model = Column(String(120), nullable=False, index=True)
+    purpose = Column(String(100), nullable=False, index=True)
+    incident_id = Column(String(50), nullable=True, index=True)
+    agent_step_id = Column(String(100), nullable=True, index=True)
+    user_id = Column(Integer, nullable=True, index=True)
+    prompt_tokens = Column(Integer, default=0)
+    completion_tokens = Column(Integer, default=0)
+    total_tokens = Column(Integer, default=0)
+    estimated = Column(Boolean, default=False)
+    latency_ms = Column(Float, default=0.0)
+    time_to_first_token_ms = Column(Float, nullable=True)
+    cost_usd = Column(Float, default=0.0)
+    status = Column(String(30), default="ok", index=True)  # ok, error, timeout, fallback
+    error_type = Column(String(120), nullable=True)
+    retry_count = Column(Integer, default=0)
+    prompt_hash = Column(String(64), nullable=False)
+    request_id = Column(String(64), nullable=False, index=True)
+

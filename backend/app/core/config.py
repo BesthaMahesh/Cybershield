@@ -119,6 +119,21 @@ class Settings(BaseSettings):
     GROQ_MODEL: str = os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b")
     USE_GROQ_LLM: bool = os.getenv("USE_GROQ_LLM", "true").lower() == "true"
 
+    # LLM Pricing USD per 1K tokens (input, output)
+    MODEL_PRICING_PER_1K: dict = {
+        "gpt-4o-mini": {"input": 0.00015, "output": 0.0006},
+        "gpt-4o": {"input": 0.0025, "output": 0.01},
+        "gemini-2.0-flash": {"input": 0.0001, "output": 0.0004},
+        "qwen/qwen3.8-27b": {"input": 0.0002, "output": 0.0004},
+        "llama-3.3-70b-versatile": {"input": 0.00059, "output": 0.00079},
+    }
+
+    # Optional OpenTelemetry / Langfuse exporters
+    OTEL_EXPORTER_OTLP_ENDPOINT: Optional[str] = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", None)
+    LANGFUSE_PUBLIC_KEY: Optional[str] = os.getenv("LANGFUSE_PUBLIC_KEY", None)
+    LANGFUSE_SECRET_KEY: Optional[str] = os.getenv("LANGFUSE_SECRET_KEY", None)
+    LANGFUSE_HOST: Optional[str] = os.getenv("LANGFUSE_HOST", None)
+
     # MCP
     MCP_DRY_RUN_DEFAULT: bool = True
 

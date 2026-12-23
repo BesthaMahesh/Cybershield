@@ -140,14 +140,20 @@ class IncidentOrchestrator:
         prompt: str,
         system_prompt: str,
         model_cls: Type[BaseModel],
+        db: Optional[AsyncSession] = None,
+        incident_id: Optional[str] = None,
+        agent_step_id: Optional[str] = None,
     ) -> Tuple[Optional[BaseModel], str, Optional[str], int]:
         try:
-            res = llm_service.call(
+            res = await llm_service.acall(
+                db=db,
                 purpose=purpose,
                 prompt=prompt,
                 system_prompt=system_prompt,
                 max_tokens=700,
                 temperature=0.1,
+                incident_id=incident_id,
+                agent_step_id=agent_step_id,
             )
         except Exception as exc:
             return None, "heuristic", str(exc), 0
@@ -585,6 +591,9 @@ class IncidentOrchestrator:
             prompt=prompt,
             system_prompt="You are CyberShield Detection Agent. Respond ONLY in JSON matching the requested schema.",
             model_cls=DetectionOutputSchema,
+            db=db,
+            incident_id=inc.incident_id,
+            agent_step_id=step.step_id,
         )
 
         if parsed:
@@ -723,6 +732,9 @@ class IncidentOrchestrator:
             prompt=prompt,
             system_prompt="You are CyberShield Investigation Agent. Cite ONLY provided evidence IDs.",
             model_cls=InvestigationOutputSchema,
+            db=db,
+            incident_id=inc.incident_id,
+            agent_step_id=step.step_id,
         )
 
         valid_ids = set(retrieved_evidence.keys())
@@ -879,6 +891,9 @@ class IncidentOrchestrator:
             prompt=prompt,
             system_prompt="You are CyberShield Risk Assessment Agent. Write rationale JSON only.",
             model_cls=RiskRationaleSchema,
+            db=db,
+            incident_id=inc.incident_id,
+            agent_step_id=step.step_id,
         )
 
         explanation = (
@@ -963,6 +978,9 @@ class IncidentOrchestrator:
             prompt=prompt,
             system_prompt="You are CyberShield Response Agent. Propose ONLY actions from allowed action_types.",
             model_cls=ResponseOutputSchema,
+            db=db,
+            incident_id=inc.incident_id,
+            agent_step_id=step.step_id,
         )
 
         existing_acts = {
@@ -1264,6 +1282,9 @@ class IncidentOrchestrator:
             prompt=prompt,
             system_prompt="You are CyberShield Reporting Agent. Summarize only stored facts.",
             model_cls=ReportNarrativeSchema,
+            db=db,
+            incident_id=inc.incident_id,
+            agent_step_id=step.step_id,
         )
 
         exec_summary = (

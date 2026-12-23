@@ -231,15 +231,20 @@ export const AIAssistantDrawer: React.FC = () => {
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
                 </h4>
                 <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-                  {llmStatus && !llmStatus.is_available ? (
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-950/70 text-amber-300 border border-amber-800/60 font-semibold flex items-center gap-1">
-                      <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
-                      Local mode (no LLM key)
-                    </span>
-                  ) : (
+                  {llmStatus?.mode === 'live' && llmStatus?.is_available ? (
                     <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-950/70 text-cyan-300 border border-cyan-800/60 font-semibold flex items-center gap-1">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                       LLM: {llmStatus?.provider?.toUpperCase() || 'ONLINE'}
+                    </span>
+                  ) : llmStatus?.mode === 'Degraded - fallback mode' ? (
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-rose-950/70 text-rose-300 border border-rose-800/60 font-semibold flex items-center gap-1" title={llmStatus?.last_error_at || ''}>
+                      <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
+                      Degraded - fallback mode {llmStatus?.last_error_at ? `(${new Date(llmStatus.last_error_at).toLocaleTimeString()})` : ''}
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-950/70 text-amber-300 border border-amber-800/60 font-semibold flex items-center gap-1">
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                      Local mode (no LLM key)
                     </span>
                   )}
                   {activeIncidentId && (

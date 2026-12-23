@@ -10,6 +10,7 @@ import time
 from backend.app.core.config import settings
 from backend.app.core.database import engine, Base
 from backend.app.core.security import ALL_SOC_ROLES, require_roles, verify_global_auth, verify_rbac_route_coverage
+from backend.app.core.telemetry import tracer
 from backend.app.api.v1 import auth, dashboard, threats, incidents, agents, knowledge, mcp, governance, evaluation, admin, observability, threat_intel, chat, investigations, response, integrations
 
 
@@ -40,9 +41,13 @@ class MaxBodySizeMiddleware(BaseHTTPMiddleware):
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
-        start_time = time.time()
-        response = await call_next(request)
-        process_time = time.time() - start_time
+        start_time = time.perf_counter()
+        with tracer.start_as_current_span(f"{request.method} {request.url.path}") as span:
+            span.set_attribute("http.method", request.method)
+            span.set_attribute("http.route", request.url.path)
+            response = await call_next(request)
+            span.set_attribute("http.status_code", response.status_code)
+        process_time = time.perf_counter() - start_time
         response.headers["X-Process-Time"] = str(round(process_time * 1000, 2))
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"

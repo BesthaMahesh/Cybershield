@@ -131,9 +131,11 @@ export const AIAssistantPage: React.FC = () => {
         title="AI SOC Copilot & Autonomous Assistant"
         subtitle="Conversational investigation workspace with exact entity extraction, grounded RAG citations, and guardrailed containment."
         badge={
-          llmStatus && !llmStatus.is_available
-            ? 'Local Heuristic Mode'
-            : `LLM: ${llmStatus?.provider?.toUpperCase() || 'ONLINE'}`
+          llmStatus?.mode === 'live' && llmStatus?.is_available
+            ? `LLM: ${llmStatus?.provider?.toUpperCase() || 'ONLINE'}`
+            : llmStatus?.mode === 'Degraded - fallback mode'
+            ? `Degraded - fallback mode${llmStatus?.last_error_at ? ` (${new Date(llmStatus.last_error_at).toLocaleTimeString()})` : ''}`
+            : 'Local mode (no LLM key)'
         }
       />
 

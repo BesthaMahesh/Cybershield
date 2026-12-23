@@ -1,10 +1,28 @@
+from datetime import datetime, timezone
+import hashlib
 import json
 import time
+import uuid
 from typing import Any, Dict, Optional, Type
 from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.config import settings
+from backend.app.core.telemetry import emit_genai_span
 from backend.app.governance.guardrails import SecurityGuardrail
+from backend.app.models.audit import LLMCall
+
+
+def _estimate_tokens(text: str) -> int:
+    if not text:
+        return 0
+    return max(1, int(len(text.split()) * 1.35))
+
+
+def _compute_cost_usd(model: str, prompt_tokens: int, completion_tokens: int) -> float:
+    rates = settings.MODEL_PRICING_PER_1K.get(model) or {"input": 0.0002, "output": 0.0006}
+    cost = (prompt_tokens / 1000.0) * rates["input"] + (completion_tokens / 1000.0) * rates["output"]
+    return round(cost, 8)
 
 
 class MultiProviderLLMService:
@@ -55,12 +73,20 @@ class MultiProviderLLMService:
         return self.client is not None and bool(self.api_key)
 
     def get_status(self) -> Dict[str, Any]:
-        live_ok = self.is_available() and (self._last_call_ok or self._consecutive_failures == 0)
+        if not self.api_key or self.client is None:
+            mode_str = "Local mode (no LLM key)"
+            is_live = False
+        elif self._last_call_ok:
+            mode_str = "live"
+            is_live = True
+        else:
+            mode_str = "Degraded - fallback mode"
+            is_live = False
         return {
             "provider": self.provider,
             "model": self.model,
-            "is_available": self.is_available(),
-            "mode": "live" if live_ok else "degraded",
+            "is_available": is_live,
+            "mode": mode_str,
             "circuit_open": time.time() < self._circuit_open_until,
             "last_error": self._last_error,
             "last_error_at": self._last_error_at,
@@ -130,39 +156,63 @@ class MultiProviderLLMService:
         max_tokens: int = 800,
         temperature: float = 0.2,
     ) -> Dict[str, Any]:
-        """
-        Unified synchronous LLM call with PII masking, retries with exponential backoff, and circuit breaker.
-        Returns metadata dictionary with content, mode ('llm'|'heuristic'), error, token usage, latency_ms.
-        """
         sanitized_prompt = SecurityGuardrail.mask_sensitive_pii(prompt)
         sanitized_sys = SecurityGuardrail.mask_sensitive_pii(system_prompt)
+        prompt_hash = hashlib.sha256(f"{sanitized_sys}\n{sanitized_prompt}".encode("utf-8")).hexdigest()
+        request_id = uuid.uuid4().hex
         t0 = time.perf_counter()
 
-        if time.time() < self._circuit_open_until:
+        def _finalize(
+            content: str,
+            mode: str,
+            status_val: str,
+            error_str: Optional[str],
+            error_type: Optional[str],
+            p_tok: int,
+            c_tok: int,
+            estimated: bool,
+            retry_count: int,
+        ) -> Dict[str, Any]:
+            latency_ms = round((time.perf_counter() - t0) * 1000, 2)
+            total_tok = int(p_tok) + int(c_tok)
+            cost_usd = _compute_cost_usd(self.model, p_tok, c_tok)
+            emit_genai_span(
+                purpose=purpose,
+                provider=self.provider,
+                model=self.model,
+                input_tokens=p_tok,
+                output_tokens=c_tok,
+                status=status_val,
+                latency_ms=latency_ms,
+                request_id=request_id,
+                error_type=error_type,
+            )
             return {
-                "content": "",
-                "mode": "heuristic",
-                "status": "fallback",
-                "error": self._last_error or "LLM circuit breaker is open",
-                "prompt_tokens": 0,
-                "completion_tokens": 0,
-                "total_tokens": 0,
-                "latency_ms": round((time.perf_counter() - t0) * 1000, 2),
-                "retry_count": 0,
+                "content": content,
+                "mode": mode,
+                "status": status_val,
+                "error": error_str,
+                "error_type": error_type,
+                "provider": self.provider,
+                "model": self.model,
+                "purpose": purpose,
+                "prompt_tokens": int(p_tok),
+                "completion_tokens": int(c_tok),
+                "total_tokens": total_tok,
+                "estimated": bool(estimated),
+                "latency_ms": latency_ms,
+                "time_to_first_token_ms": None,
+                "cost_usd": cost_usd,
+                "retry_count": retry_count,
+                "prompt_hash": prompt_hash,
+                "request_id": request_id,
             }
 
+        if time.time() < self._circuit_open_until:
+            return _finalize("", "heuristic", "fallback", self._last_error or "Circuit breaker open", "CircuitBreakerOpen", 0, 0, False, 0)
+
         if not self.client or not self.api_key:
-            return {
-                "content": "",
-                "mode": "heuristic",
-                "status": "fallback",
-                "error": "No LLM API key configured",
-                "prompt_tokens": 0,
-                "completion_tokens": 0,
-                "total_tokens": 0,
-                "latency_ms": round((time.perf_counter() - t0) * 1000, 2),
-                "retry_count": 0,
-            }
+            return _finalize("", "heuristic", "fallback", "No LLM API key configured", "MissingAPIKey", 0, 0, False, 0)
 
         last_exc: Optional[Exception] = None
         retries_used = 0
@@ -171,20 +221,15 @@ class MultiProviderLLMService:
                 raw = self._invoke_provider(sanitized_sys, sanitized_prompt, max_tokens, temperature)
                 self._consecutive_failures = 0
                 self._last_call_ok = True
-                p_tok = raw["prompt_tokens"]
-                c_tok = raw["completion_tokens"]
-                return {
-                    "content": raw["content"],
-                    "mode": "llm",
-                    "status": "ok",
-                    "error": None,
-                    "prompt_tokens": p_tok,
-                    "completion_tokens": c_tok,
-                    "total_tokens": p_tok + c_tok,
-                    "latency_ms": round((time.perf_counter() - t0) * 1000, 2),
-                    "retry_count": retries_used,
-                    "estimated": raw.get("estimated", False),
-                }
+                content = raw.get("content", "") or ""
+                p_tok = int(raw.get("prompt_tokens") or 0)
+                c_tok = int(raw.get("completion_tokens") or 0)
+                estimated = bool(raw.get("estimated", False))
+                if p_tok <= 0 or c_tok <= 0:
+                    p_tok = _estimate_tokens(f"{sanitized_sys} {sanitized_prompt}")
+                    c_tok = _estimate_tokens(content)
+                    estimated = True
+                return _finalize(content, "llm", "ok", None, None, p_tok, c_tok, estimated, retries_used)
             except Exception as exc:
                 last_exc = exc
                 retries_used = attempt + 1
@@ -194,22 +239,66 @@ class MultiProviderLLMService:
         self._consecutive_failures += 1
         self._last_call_ok = False
         self._last_error = str(last_exc)
-        from datetime import datetime, timezone
         self._last_error_at = datetime.now(timezone.utc).isoformat()
         if self._consecutive_failures >= 3:
             self._circuit_open_until = time.time() + 30.0
 
-        return {
-            "content": "",
-            "mode": "heuristic",
-            "status": "error",
-            "error": str(last_exc),
-            "prompt_tokens": 0,
-            "completion_tokens": 0,
-            "total_tokens": 0,
-            "latency_ms": round((time.perf_counter() - t0) * 1000, 2),
-            "retry_count": retries_used,
-        }
+        status_kind = "timeout" if isinstance(last_exc, TimeoutError) or "timeout" in str(last_exc).lower() else "error"
+        return _finalize(
+            "",
+            "heuristic",
+            status_kind,
+            str(last_exc),
+            type(last_exc).__name__,
+            0,
+            0,
+            False,
+            retries_used,
+        )
+
+    async def acall(
+        self,
+        db: Optional[AsyncSession],
+        purpose: str,
+        prompt: str,
+        system_prompt: str = "You are CyberShield AI, an enterprise cybersecurity assistant.",
+        max_tokens: int = 800,
+        temperature: float = 0.2,
+        incident_id: Optional[str] = None,
+        agent_step_id: Optional[str] = None,
+        user_id: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        res = self.call(
+            purpose=purpose,
+            prompt=prompt,
+            system_prompt=system_prompt,
+            max_tokens=max_tokens,
+            temperature=temperature,
+        )
+        if db is not None and isinstance(res, dict):
+            row = LLMCall(
+                timestamp=datetime.utcnow(),
+                provider=res.get("provider", self.provider),
+                model=res.get("model", self.model),
+                purpose=purpose,
+                incident_id=incident_id,
+                agent_step_id=agent_step_id,
+                user_id=user_id,
+                prompt_tokens=int(res.get("prompt_tokens") or 0),
+                completion_tokens=int(res.get("completion_tokens") or 0),
+                total_tokens=int(res.get("total_tokens") or 0),
+                estimated=bool(res.get("estimated", False)),
+                latency_ms=float(res.get("latency_ms") or 0.0),
+                time_to_first_token_ms=res.get("time_to_first_token_ms"),
+                cost_usd=float(res.get("cost_usd") or 0.0),
+                status=res.get("status", "ok"),
+                error_type=res.get("error_type"),
+                retry_count=int(res.get("retry_count") or 0),
+                prompt_hash=res.get("prompt_hash") or hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
+                request_id=res.get("request_id") or uuid.uuid4().hex,
+            )
+            db.add(row)
+        return res
 
     def generate(
         self,
