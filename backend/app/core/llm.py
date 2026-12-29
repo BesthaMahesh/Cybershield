@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -148,94 +149,151 @@ class MultiProviderLLMService:
 
         raise RuntimeError(f"Unsupported LLM provider '{self.provider}'")
 
-    def call(
-        self,
-        purpose: str,
-        prompt: str,
-        system_prompt: str = "You are CyberShield AI, an enterprise cybersecurity assistant.",
-        max_tokens: int = 800,
-        temperature: float = 0.2,
-    ) -> Dict[str, Any]:
+    def _prepare_call(
+        self, prompt: str, system_prompt: str
+    ) -> tuple[str, str, str, str, float]:
+        """Mask PII/secrets and build shared telemetry metadata for an LLM call."""
         sanitized_prompt = SecurityGuardrail.mask_sensitive_pii(prompt)
         sanitized_sys = SecurityGuardrail.mask_sensitive_pii(system_prompt)
         prompt_hash = hashlib.sha256(f"{sanitized_sys}\n{sanitized_prompt}".encode("utf-8")).hexdigest()
         request_id = uuid.uuid4().hex
         t0 = time.perf_counter()
+        return sanitized_sys, sanitized_prompt, prompt_hash, request_id, t0
 
-        def _finalize(
-            content: str,
-            mode: str,
-            status_val: str,
-            error_str: Optional[str],
-            error_type: Optional[str],
-            p_tok: int,
-            c_tok: int,
-            estimated: bool,
-            retry_count: int,
-        ) -> Dict[str, Any]:
-            latency_ms = round((time.perf_counter() - t0) * 1000, 2)
-            total_tok = int(p_tok) + int(c_tok)
-            cost_usd = _compute_cost_usd(self.model, p_tok, c_tok)
-            emit_genai_span(
-                purpose=purpose,
-                provider=self.provider,
-                model=self.model,
-                input_tokens=p_tok,
-                output_tokens=c_tok,
-                status=status_val,
-                latency_ms=latency_ms,
-                request_id=request_id,
-                error_type=error_type,
-            )
-            return {
-                "content": content,
-                "mode": mode,
-                "status": status_val,
-                "error": error_str,
-                "error_type": error_type,
-                "provider": self.provider,
-                "model": self.model,
-                "purpose": purpose,
-                "prompt_tokens": int(p_tok),
-                "completion_tokens": int(c_tok),
-                "total_tokens": total_tok,
-                "estimated": bool(estimated),
-                "latency_ms": latency_ms,
-                "time_to_first_token_ms": None,
-                "cost_usd": cost_usd,
-                "retry_count": retry_count,
-                "prompt_hash": prompt_hash,
-                "request_id": request_id,
-            }
+    def _finalize(
+        self,
+        purpose: str,
+        prompt_hash: str,
+        request_id: str,
+        t0: float,
+        content: str,
+        mode: str,
+        status_val: str,
+        error_str: Optional[str],
+        error_type: Optional[str],
+        p_tok: int,
+        c_tok: int,
+        estimated: bool,
+        retry_count: int,
+    ) -> Dict[str, Any]:
+        latency_ms = round((time.perf_counter() - t0) * 1000, 2)
+        total_tok = int(p_tok) + int(c_tok)
+        cost_usd = _compute_cost_usd(self.model, p_tok, c_tok)
+        emit_genai_span(
+            purpose=purpose,
+            provider=self.provider,
+            model=self.model,
+            input_tokens=p_tok,
+            output_tokens=c_tok,
+            status=status_val,
+            latency_ms=latency_ms,
+            request_id=request_id,
+            error_type=error_type,
+        )
+        return {
+            "content": content,
+            "mode": mode,
+            "status": status_val,
+            "error": error_str,
+            "error_type": error_type,
+            "provider": self.provider,
+            "model": self.model,
+            "purpose": purpose,
+            "prompt_tokens": int(p_tok),
+            "completion_tokens": int(c_tok),
+            "total_tokens": total_tok,
+            "estimated": bool(estimated),
+            "latency_ms": latency_ms,
+            "time_to_first_token_ms": None,
+            "cost_usd": cost_usd,
+            "retry_count": retry_count,
+            "prompt_hash": prompt_hash,
+            "request_id": request_id,
+        }
 
+    def _preflight_fallback(
+        self, purpose: str, prompt_hash: str, request_id: str, t0: float
+    ) -> Optional[Dict[str, Any]]:
         if time.time() < self._circuit_open_until:
-            return _finalize("", "heuristic", "fallback", self._last_error or "Circuit breaker open", "CircuitBreakerOpen", 0, 0, False, 0)
-
+            return self._finalize(
+                purpose,
+                prompt_hash,
+                request_id,
+                t0,
+                "",
+                "heuristic",
+                "fallback",
+                self._last_error or "Circuit breaker open",
+                "CircuitBreakerOpen",
+                0,
+                0,
+                False,
+                0,
+            )
         if not self.client or not self.api_key:
-            return _finalize("", "heuristic", "fallback", "No LLM API key configured", "MissingAPIKey", 0, 0, False, 0)
+            return self._finalize(
+                purpose,
+                prompt_hash,
+                request_id,
+                t0,
+                "",
+                "heuristic",
+                "fallback",
+                "No LLM API key configured",
+                "MissingAPIKey",
+                0,
+                0,
+                False,
+                0,
+            )
+        return None
 
-        last_exc: Optional[Exception] = None
-        retries_used = 0
-        for attempt in range(self.max_retries + 1):
-            try:
-                raw = self._invoke_provider(sanitized_sys, sanitized_prompt, max_tokens, temperature)
-                self._consecutive_failures = 0
-                self._last_call_ok = True
-                content = raw.get("content", "") or ""
-                p_tok = int(raw.get("prompt_tokens") or 0)
-                c_tok = int(raw.get("completion_tokens") or 0)
-                estimated = bool(raw.get("estimated", False))
-                if p_tok <= 0 or c_tok <= 0:
-                    p_tok = _estimate_tokens(f"{sanitized_sys} {sanitized_prompt}")
-                    c_tok = _estimate_tokens(content)
-                    estimated = True
-                return _finalize(content, "llm", "ok", None, None, p_tok, c_tok, estimated, retries_used)
-            except Exception as exc:
-                last_exc = exc
-                retries_used = attempt + 1
-                if attempt < self.max_retries:
-                    time.sleep(self.backoff_base * (2 ** attempt))
+    def _record_success(
+        self,
+        raw: Dict[str, Any],
+        sanitized_sys: str,
+        sanitized_prompt: str,
+        purpose: str,
+        prompt_hash: str,
+        request_id: str,
+        t0: float,
+        retries_used: int,
+    ) -> Dict[str, Any]:
+        self._consecutive_failures = 0
+        self._last_call_ok = True
+        content = raw.get("content", "") or ""
+        p_tok = int(raw.get("prompt_tokens") or 0)
+        c_tok = int(raw.get("completion_tokens") or 0)
+        estimated = bool(raw.get("estimated", False))
+        if p_tok <= 0 or c_tok <= 0:
+            p_tok = _estimate_tokens(f"{sanitized_sys} {sanitized_prompt}")
+            c_tok = _estimate_tokens(content)
+            estimated = True
+        return self._finalize(
+            purpose,
+            prompt_hash,
+            request_id,
+            t0,
+            content,
+            "llm",
+            "ok",
+            None,
+            None,
+            p_tok,
+            c_tok,
+            estimated,
+            retries_used,
+        )
 
+    def _record_failure(
+        self,
+        last_exc: Optional[Exception],
+        purpose: str,
+        prompt_hash: str,
+        request_id: str,
+        t0: float,
+        retries_used: int,
+    ) -> Dict[str, Any]:
         self._consecutive_failures += 1
         self._last_call_ok = False
         self._last_error = str(last_exc)
@@ -243,8 +301,16 @@ class MultiProviderLLMService:
         if self._consecutive_failures >= 3:
             self._circuit_open_until = time.time() + 30.0
 
-        status_kind = "timeout" if isinstance(last_exc, TimeoutError) or "timeout" in str(last_exc).lower() else "error"
-        return _finalize(
+        status_kind = (
+            "timeout"
+            if isinstance(last_exc, TimeoutError) or "timeout" in str(last_exc).lower()
+            else "error"
+        )
+        return self._finalize(
+            purpose,
+            prompt_hash,
+            request_id,
+            t0,
             "",
             "heuristic",
             status_kind,
@@ -255,6 +321,37 @@ class MultiProviderLLMService:
             False,
             retries_used,
         )
+
+    def call(
+        self,
+        purpose: str,
+        prompt: str,
+        system_prompt: str = "You are CyberShield AI, an enterprise cybersecurity assistant.",
+        max_tokens: int = 800,
+        temperature: float = 0.2,
+    ) -> Dict[str, Any]:
+        sanitized_sys, sanitized_prompt, prompt_hash, request_id, t0 = self._prepare_call(
+            prompt, system_prompt
+        )
+        preflight = self._preflight_fallback(purpose, prompt_hash, request_id, t0)
+        if preflight is not None:
+            return preflight
+
+        last_exc: Optional[Exception] = None
+        retries_used = 0
+        for attempt in range(self.max_retries + 1):
+            try:
+                raw = self._invoke_provider(sanitized_sys, sanitized_prompt, max_tokens, temperature)
+                return self._record_success(
+                    raw, sanitized_sys, sanitized_prompt, purpose, prompt_hash, request_id, t0, retries_used
+                )
+            except Exception as exc:
+                last_exc = exc
+                retries_used = attempt + 1
+                if attempt < self.max_retries:
+                    time.sleep(self.backoff_base * (2 ** attempt))
+
+        return self._record_failure(last_exc, purpose, prompt_hash, request_id, t0, retries_used)
 
     async def acall(
         self,
@@ -268,13 +365,53 @@ class MultiProviderLLMService:
         agent_step_id: Optional[str] = None,
         user_id: Optional[int] = None,
     ) -> Dict[str, Any]:
-        res = self.call(
-            purpose=purpose,
-            prompt=prompt,
-            system_prompt=system_prompt,
-            max_tokens=max_tokens,
-            temperature=temperature,
-        )
+        """Execute LLM call off the event loop via asyncio.to_thread with non-blocking backoff."""
+        if "call" in self.__dict__:
+            res = await asyncio.to_thread(
+                self.call,
+                purpose=purpose,
+                prompt=prompt,
+                system_prompt=system_prompt,
+                max_tokens=max_tokens,
+                temperature=temperature,
+            )
+        else:
+            sanitized_sys, sanitized_prompt, prompt_hash, request_id, t0 = self._prepare_call(
+                prompt, system_prompt
+            )
+            res = self._preflight_fallback(purpose, prompt_hash, request_id, t0)
+            if res is None:
+                last_exc: Optional[Exception] = None
+                retries_used = 0
+                for attempt in range(self.max_retries + 1):
+                    try:
+                        raw = await asyncio.to_thread(
+                            self._invoke_provider,
+                            sanitized_sys,
+                            sanitized_prompt,
+                            max_tokens,
+                            temperature,
+                        )
+                        res = self._record_success(
+                            raw,
+                            sanitized_sys,
+                            sanitized_prompt,
+                            purpose,
+                            prompt_hash,
+                            request_id,
+                            t0,
+                            retries_used,
+                        )
+                        break
+                    except Exception as exc:
+                        last_exc = exc
+                        retries_used = attempt + 1
+                        if attempt < self.max_retries:
+                            await asyncio.sleep(self.backoff_base * (2 ** attempt))
+                if res is None:
+                    res = self._record_failure(
+                        last_exc, purpose, prompt_hash, request_id, t0, retries_used
+                    )
         if db is not None and isinstance(res, dict):
             row = LLMCall(
                 timestamp=datetime.utcnow(),

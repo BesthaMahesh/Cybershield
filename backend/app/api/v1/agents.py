@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime
 from typing import List, Dict, Any
 from fastapi import APIRouter, Depends, HTTPException
@@ -161,15 +162,18 @@ async def approve_workflow(
         raise HTTPException(status_code=403, detail="Host containment workflow approval requires security_manager or ciso_admin")
 
     if approval.approved:
-        # Run graph continuation through LangGraph
-        res = cybershield_graph.invoke({
-            "workflow_id": workflow_id,
-            "incident_id": wf.incident_id or "INC-2026-001",
-            "approval_granted": True,
-            "approved_by": current_user.username,
-            "analyst_comments": approval.analyst_comments or "Authorized by SOC supervisor.",
-            "dry_run": False
-        })
+        # Run graph continuation through LangGraph off the event loop
+        res = await asyncio.to_thread(
+            cybershield_graph.invoke,
+            {
+                "workflow_id": workflow_id,
+                "incident_id": wf.incident_id or "INC-2026-001",
+                "approval_granted": True,
+                "approved_by": current_user.username,
+                "analyst_comments": approval.analyst_comments or "Authorized by SOC supervisor.",
+                "dry_run": False,
+            },
+        )
         
         wf.status = "COMPLETED"
         wf.requires_approval = False
@@ -247,20 +251,28 @@ async def trigger_new_workflow(
     wf_id = f"WF-2026-{int(datetime.utcnow().timestamp()) % 10000}"
     target_inc_id = req.incident_id or f"INC-2026-001"
 
-    # Optional dynamic Groq LLM synthesis
-    groq_reasoning = llm_service.generate(
+    # Non-blocking dynamic LLM synthesis with telemetry recording
+    llm_res = await llm_service.acall(
+        db=db,
+        purpose="workflow_trigger_reasoning",
         prompt=f"Explain in 2 sentences how autonomous multi-agent security teams handle scenario '{matched_scenario['name']}'. Target: {matched_scenario['target_host']}.",
-        system_prompt="You are CyberShield Multi-Agent Orchestration Engine."
+        system_prompt="You are CyberShield Multi-Agent Orchestration Engine.",
+        incident_id=target_inc_id,
+        user_id=current_user.id,
     )
+    groq_reasoning = llm_res.get("content", "")
 
-    # Run LangGraph with approval_granted=False so it reaches Human Gatekeeper
-    initial_res = cybershield_graph.invoke({
-        "workflow_id": wf_id,
-        "incident_id": target_inc_id,
-        "scenario_type": scenario_id,
-        "approval_granted": False,
-        "raw_events": [],
-    })
+    # Run LangGraph with approval_granted=False off the event loop
+    initial_res = await asyncio.to_thread(
+        cybershield_graph.invoke,
+        {
+            "workflow_id": wf_id,
+            "incident_id": target_inc_id,
+            "scenario_type": scenario_id,
+            "approval_granted": False,
+            "raw_events": [],
+        },
+    )
 
     proposed_actions = [
         f"Isolate host {matched_scenario['target_host']} via CrowdStrike EDR",
